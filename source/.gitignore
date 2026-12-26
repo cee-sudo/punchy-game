@@ -1,0 +1,22 @@
+# Generated from the player's game files, and builds: never committed
+/work/
+/build/
+*.zip
+*.bin
+*.png
+!docs/**/*.png
+# (the app's icon, drawn by assets/icon/icon.py, and its Android forms)
+!assets/icon/png/*.png
+!android/app/src/main/res/mipmap-*/*.png
+*.wav
+.DS_Store
+__pycache__/
+/cps3recomp/build/
+/.claude/
+!cps3recomp/recomp-common/launcher/flags.png
+
+# a configure step's log, once committed by mistake
+build-cfg.log
+
+# (the player's own logo picture, taken in by assets/solo/own_logo.py)
+/cps3recomp/port/solo_logo_own.inc
