@@ -228,6 +228,7 @@ class Launcher {
             }
             window.Loaded += (s, e) => {
                 if (page == "ask") AskFile();
+                if (page == "hover") foreach (string b in new[] { "GitHub", "Shut" }) Get<Button>(b).RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, 0) { RoutedEvent = UIElement.MouseEnterEvent });
                 if (page.StartsWith("play")) Play();
                 wait.Start();
             };

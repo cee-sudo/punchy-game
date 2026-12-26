@@ -1117,6 +1117,48 @@ void Watched(bool finished) { // (the match over, or left)
 bool Fighting() {
     return (Ram8(sfiii3::kLocked[0]) == 0xFF || Ram8(sfiii3::kLocked[1]) == 0xFF) && Ram8(sfiii3::kMatchState) == 2;
 }
+
+// (the checks, SOLO_REPLAY=FILE: a match two people played, from what they pressed. The file, tools/replay_film.py's:
+// both characters and super arts, the stage, then "FRAME PAD PAD" at each change, from the first round's first frame)
+bool Replayed(Machine &m) {
+    static FILE *const file = getenv("SOLO_REPLAY") ? fopen(getenv("SOLO_REPLAY"), "r") : nullptr;
+    if (!file) {
+        return false;
+    }
+    static int who[2], art[2], stage, next = -1, pads[2], held[2], at = -1;
+    static const bool read = fscanf(file, "%d %d %d %d %d", &who[0], &art[0], &who[1], &art[1], &stage) == 5 &&
+                             fscanf(file, "%d %d %d", &next, &pads[0], &pads[1]) == 3;
+    if (!read || session::Booting()) {
+        return true;
+    }
+    if (at < 0 && !Fighting()) {
+        const bool press = m.frame % 16 < 3;
+        SetRam8(sfiii3::kStage, static_cast<uint8_t>(stage));
+        for (int p = 0; p < 2; p++) {
+            const uint8_t state = Ram8(sfiii3::kSelectState[p]);
+            m.players[p] = press ? state == 0 ? kStart : kPunch1 : 0;
+            if (state >= 2 && state < 5) {
+                SetRam8(sfiii3::kChosen[p], static_cast<uint8_t>(who[p]));
+                if (state == 4 && Ram8(sfiii3::kSelectArt[p]) != art[p]) {
+                    m.players[p] = press ? kDown : 0;
+                }
+            }
+        }
+        return true;
+    }
+    if (at < 0) {
+        fprintf(stderr, "replay: begins at %d\n", static_cast<int>(m.frame));
+    }
+    at++;
+    while (next >= 0 && at >= next) {
+        held[0] = pads[0], held[1] = pads[1];
+        if (fscanf(file, "%d %d %d", &next, &pads[0], &pads[1]) != 3) {
+            next = -1;
+        }
+    }
+    m.players[0] = static_cast<uint16_t>(held[0]), m.players[1] = static_cast<uint16_t>(held[1]);
+    return true;
+}
 } // namespace
 
 bool SparringOn() {
@@ -1138,6 +1180,9 @@ bool SparringOver() {
 }
 
 void SparringBeforeFrame(Machine &m) {
+    if (Replayed(m)) {
+        return;
+    }
     // (the checks: SOLO_SPAR=RANK[,RANK][,SEED] plays player 2, and player 1 with a second rank, in whatever fight is on)
     static const char *const asked = getenv("SOLO_SPAR");
     static int ranks[2] = {-1, -1}, seed = 1;
@@ -1220,6 +1265,16 @@ void SparringBeforeFrame(Machine &m) {
             if (g_spar.on) {
                 m.players[p] = 0;
             } // (the checks: --auto finds its way through the menus)
+        }
+    }
+    // (the checks, SOLO_PADS=FILE: both pads, a line each time they change; for tools/botwatch.py)
+    if (static FILE *const pads_ = getenv("SOLO_PADS") ? fopen(getenv("SOLO_PADS"), "w") : nullptr; pads_) {
+        static uint16_t was[2] = {0xFFFF, 0xFFFF};
+        for (int p = 0; p < 2; p++) {
+            if (m.players[p] != was[p]) {
+                fprintf(pads_, "%d %d %d\n", static_cast<int>(m.frame), p, was[p] = m.players[p]);
+                fflush(pads_);
+            }
         }
     }
     static const bool watched = getenv("SOLO_FIGHTS") != nullptr;
