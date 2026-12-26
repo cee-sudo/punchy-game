@@ -123,6 +123,8 @@ December 2026 on, under the same licence. Also used by them:
 - Facts from the [SuperCombo wiki](https://wiki.supercombo.gg/) (which super arts are advised), put in words of our own.
 - Memory addresses from Grouflon's [3rd_training_lua](https://github.com/Grouflon/3rd_training_lua); none of its code.
 - How dark Fightcade's scanlines are, read in the source of its FBNeo; the drawing is written here, none of its code or pictures.
+- [Velopack](https://velopack.io) 1.2.161 (MIT, copyright 2021 Caelan Sayler, 2024 Velopack Ltd.) puts new versions in place: `Velopack.dll`, `Update.exe` and the small program that opens
+  the launcher. It uses [Json.NET](https://www.newtonsoft.com/json) 13.0.4 (MIT, copyright 2007 James Newton-King).
 - The GitHub and YouTube symbols in the launcher (`solo_launcher/look/launcher.xaml`) are from [Simple Icons](https://simpleicons.org/) (CC0 1.0). The marks
   belong to GitHub and Google.
 

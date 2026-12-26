@@ -8,7 +8,7 @@
 
 <p><img src="pictures/clip.webp" width="760" alt="The game in motion: four fights"></p>
 
-Version 0.3.11<br><br>
+Version 0.3.12<br><br>
 [What's in it](#about) &nbsp;·&nbsp; [How to install](#download) &nbsp;·&nbsp; [YouTube](https://www.youtube.com/@3SDEV)
 
 </div>
@@ -56,7 +56,7 @@ Every fighter tells you how hard they are and how they win. Every super art tell
 3. Choose your own copy of the game (not included): *Street Fighter III 3rd Strike: Fight for the Future* (**Japan 990512, NO CD**), as `sfiii3nr1.zip`. If you play on Fightcade, it's found by itself.
 4. Press **PLAY**.
 
-Windows may say it doesn't know the program. That's because it's new and not signed. When there's a new version, a green arrow appears at the top of the launcher. Press it to download it. To know that, it asks GitHub when it opens, and it sends nothing about you.
+Windows may say it doesn't know the program. That's because it's new and not signed. When there's a new version, a green arrow appears at the top of the launcher. Press it, and the launcher and the game are updated. To know that, it asks GitHub when it opens, and it sends nothing about you.
 
 <br>
 

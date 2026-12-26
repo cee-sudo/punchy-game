@@ -6,7 +6,7 @@ THIRD STRIKE: SOLO EDITION
    If you play on Fightcade, it is found by itself.
 4. Press PLAY. The first start takes a little longer.
 
-When there is a new version, a green arrow appears at the top of the launcher. Press it to download it.
+When there is a new version, a green arrow appears at the top of the launcher. Press it, and the launcher and the game are updated.
 It asks GitHub when it opens, and sends nothing about you.
 
 The game itself is not included. You need your own copy.

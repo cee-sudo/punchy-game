@@ -1,5 +1,5 @@
-0.3.11
+0.3.12
+The launcher now updates itself and the game: press the green arrow when it appears
 Sparring opponents play much more like real people: they jump, throw, parry and attack you as you get up
 Choose how your sparring opponent plays, from rushing in to keeping away
 New main menu: Sparring and Practice are together in Training. Career is coming
-A new screen for choosing your opponent

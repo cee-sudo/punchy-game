@@ -2,7 +2,7 @@
 // The launcher of Third Strike: Solo Edition. Where the game's program is: games.ini. What it looks like and says is in the look folder
 // beside it (launcher.xaml, news.txt, logo.png), read as it starts, so most changes need no new program.
 // Built by tools/sf3.py with the C# compiler that is part of Windows (C# 5).
-// (the checks: Launcher.exe --shot FILE.png [solo|ask|play|playagain|speed|opening|update] [MILLISECONDS]: a picture of the
+// (the checks: Launcher.exe --shot FILE.png [solo|ask|play|playagain|speed|opening|update|updatenow] [MILLISECONDS]: a picture of the
 // window, never on the screen; play: the game is started too, and stopped after the picture)
 using System;
 using System.Collections.Generic;
@@ -144,6 +144,7 @@ class Launcher {
 
     [STAThread]
     static void Main(string[] args) {
+        Update.Begin();
         bool first;
         using (var one = new Mutex(true, "ThirdStrikeLauncher", out first)) {
             bool shot = args.Length > 1 && args[0] == "--shot";
@@ -199,6 +200,7 @@ class Launcher {
         window.ContentRendered += (s, e) => window.Dispatcher.BeginInvoke(new Action(ComeIn), DispatcherPriority.ApplicationIdle);
         Pads();
         still = shot != null;
+        atOnce = shot != null && shot.Length > 2 && shot[2] == "updatenow";
         LookForUpdate(shot != null && shot.Length > 2 && shot[2].StartsWith("update"));
         if (shot != null) {
             still = true;
@@ -335,28 +337,47 @@ class Launcher {
 
     // ---- Updates (Update.cs) ----
     Update update;
-    // (only for the download: a build put together by hand has its game elsewhere)
+    bool updating, atOnce; // (atOnce: the checks' updatenow)
     void LookForUpdate(bool asked) {
         if (still && !asked) return;
-        if (!game.Program.StartsWith(Here, StringComparison.OrdinalIgnoreCase)) return;
-        string mine = Get<TextBlock>("Version").Text.Replace("Version ", "");
         var look = new Thread(() => {
-            var found = Update.Look(mine);
+            var found = Update.Look();
             if (found != null) window.Dispatcher.BeginInvoke(new Action(() => {
                 update = found;
                 var button = Get<Button>("Update");
-                button.ToolTip = "Version " + found.Version + " is ready. Press to download it";
+                button.ToolTip = "Version " + found.Version + " is ready. Press to update";
                 button.Visibility = Visibility.Visible;
+                if (atOnce) TakeUpdate();
             }));
         });
         look.IsBackground = true;
         look.Start();
     }
+    // Fetched while a bar fills, then the launcher closes and opens again as the new one
     void TakeUpdate() {
-        if (update == null) return;
-        Process.Start(update.Address); // (the browser: it only ever begins with this project's own page, Update.cs)
-        Say("Version " + update.Version, "Your browser is downloading it. When it's done, close this window, unzip the new folder and open Third Strike in it. Your settings and your game file are kept.", null, null);
+        if (update == null || updating || running != null) return;
+        updating = true;
+        Say("Updating", "Getting version " + update.Version + ". The launcher opens again when it's done.", null, null);
+        Get<Button>("SaidDo").Visibility = Visibility.Collapsed;
+        Get<Grid>("SaidBar").Visibility = Visibility.Visible;
+        Percent(0);
+        var fetch = new Thread(() => {
+            try {
+                update.Fetch(done => window.Dispatcher.BeginInvoke(new Action(() => Percent(done))));
+                window.Dispatcher.Invoke(new Action(() => { Percent(100); Get<TextBlock>("SaidWords").Text = "Putting it in place. The launcher opens again in a moment."; }));
+                Thread.Sleep(500); // (the bar is seen full)
+                update.Restart();
+            } catch (Exception) {
+                window.Dispatcher.BeginInvoke(new Action(() => {
+                    updating = false;
+                    Say("The update didn't work", "Nothing was changed, so you can keep playing. Check your internet connection and try again.", "TRY AGAIN", TakeUpdate);
+                }));
+            }
+        });
+        fetch.IsBackground = true;
+        fetch.Start();
     }
+    void Percent(int done) { Get<Border>("SaidFill").BeginAnimation(FrameworkElement.WidthProperty, To(Get<Grid>("SaidBar").Width * Math.Min(100, Math.Max(0, done)) / 100, 0.2, 0, null)); }
 
     // ---- What it does ----
     void Play() {
@@ -427,6 +448,7 @@ class Launcher {
         Get<Button>("SaidDo").Content = act ?? "OK";
         Get<Button>("SaidDo").Visibility = Visibility.Visible;
         Get<Button>("SaidNo").Visibility = act == null ? Visibility.Collapsed : Visibility.Visible;
+        Get<Grid>("SaidBar").Visibility = Visibility.Collapsed;
         asked = what;
         var said = Get<Border>("Said");
         said.Visibility = Visibility.Visible;
@@ -441,13 +463,13 @@ class Launcher {
         window.BeginAnimation(UIElement.OpacityProperty, fade);
     }
     void Confirm() {
-        if (running != null) return;
+        if (running != null || updating) return;
         if (Asking) { Hush(); if (asked != null) asked(); }
         else Play();
     }
     void Key(object sender, KeyEventArgs e) {
         if (e.Key == System.Windows.Input.Key.Enter) Confirm();
-        else if (e.Key == System.Windows.Input.Key.Escape) { if (Asking) Hush(); else Leave(); }
+        else if (e.Key == System.Windows.Input.Key.Escape) { if (updating) { } else if (Asking) Hush(); else Leave(); }
         else return;
         e.Handled = true;
     }
