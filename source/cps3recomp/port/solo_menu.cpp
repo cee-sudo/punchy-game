@@ -694,9 +694,9 @@ void Sparks(const Paper &p, double clock, int count, bool cool, int strength) {
 }
 // The main menu's picture: the ground, and who stands on it for the row chosen (nobody for Options and Quit). `age`: milliseconds
 // since they began to show (as the menu opens; from row to row the whole picture fades: Draw); `clock`: the milliseconds the sparks go by
-// (whose portrait each row of the main menu shows, -1 nobody: Sparring, Training, Options, Arcade, Career)
-constexpr int kMainFaces[] = {0, 1, -1, 2, 3};
-void Scene(const Paper &p, int row, const std::string (&mine)[4], int drift, double risen, double age, double clock, bool lit) {
+// (whose portrait each row of the main menu shows, -1 nobody: Career, Arcade, Training, Options)
+constexpr int kMainFaces[] = {0, 1, 2, -1};
+void Scene(const Paper &p, int row, const std::string (&mine)[3], int drift, double risen, double age, double clock, bool lit) {
     const int face = row >= 0 && row < static_cast<int>(std::size(kMainFaces)) ? kMainFaces[row] : -1;
     const bool cool = face == 1, quiet = face < 0;
     const int shown = static_cast<int>(255 * Eased(age, 420));
@@ -802,6 +802,7 @@ const char *PageName(SoloMenu::Page page) {
     case Page::Screen: return "SCREEN";
     case Page::Sound: return "SOUND";
     case Page::Training: return "TRAINING";
+    case Page::Train: return "TRAINING";
     case Page::Sparring: return "SPARRING";
     case Page::Again: return "ONE MORE?";
     case Page::Continue: return "CONTINUE?";
@@ -843,7 +844,7 @@ static std::string InSentence(std::string name) { // (a fighter's name as writte
     return name;
 }
 void SoloMenu::Open(Page page) {
-    m_stack = {{page}};
+    m_stack = {{page, page == Page::Main ? 1 : 0}}; // (on Arcade while Career has nothing behind it)
     m_pending = Do::None;
     m_fade = 0;
     m_moves = FindCharacter();
@@ -975,12 +976,15 @@ std::vector<SoloMenu::Row> SoloMenu::Rows(Page page) const {
         act("MAIN MENU", "End this run and go back to the main menu.", Do::Title);
         break;
     case Page::Main:
-        // (from the longest word to the shortest: user, 2026-12-26. Another order: kMainFaces too)
-        go("SPARRING", "A real match against an opponent that plays like a person.", Page::Sparring);
-        act("TRAINING", "Practice with no clock. Pick your fighter, then a partner to practice on.", Do::Training);
-        go("OPTIONS", "Difficulty, buttons, screen and sound.", Page::Options);
-        act("ARCADE", "Fight the computer, one opponent after another.", Do::Arcade);
+        // (the order: user, 2026-12-26. Another one: kMainFaces too)
         act("CAREER", "Coming soon: start as a beginner and work your way up.", Do::None); // (nothing behind it yet)
+        act("ARCADE", "Fight the computer, one opponent after another.", Do::Arcade);
+        go("TRAINING", "Spar with an opponent that plays like a person, or practice alone.", Page::Train);
+        go("OPTIONS", "Difficulty, buttons, screen and sound.", Page::Options);
+        break;
+    case Page::Train:
+        go("SPARRING", "A real match against an opponent that plays like a person.", Page::Sparring);
+        act("PRACTICE", "No clock and no losing. Pick your fighter, then a partner to practice on.", Do::Training);
         break;
     case Page::Pause:
         act("RESUME", "Back to the fight.", Do::Close);

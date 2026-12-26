@@ -2938,6 +2938,9 @@ void Port::Step(const uint16_t *players) {
         model::PanelOnPicture() = PanelOnPicture();
         TheGame().beforeFrame(*machine);
     }
+    if (static const bool blind = getenv("SOLO_BLIND") != nullptr; blind) { // (the checks: no picture made, sooner done)
+        machine->drawing = false;
+    }
     machine->RunFrame();
     if (TheGame().frame) {
         TheGame().frame(*machine);
@@ -4346,17 +4349,28 @@ void Port::RunFrame() {
         }
     }
     if (!opt.trace.empty()) {
-        // LOW-HIGH:FILE (hex addresses): those bytes of work RAM after every frame, one frame after another
+        // LOW-HIGH[,LOW-HIGH...]:FILE (hex addresses): those bytes of work RAM after every frame, one frame after another
         static FILE *file = nullptr;
-        static uint32_t low = 0, high = 0;
+        static std::vector<std::pair<uint32_t, uint32_t>> parts;
         if (!file) {
-            const size_t dash = opt.trace.find('-'), colon = opt.trace.find(':');
-            low = static_cast<uint32_t>(strtoul(opt.trace.c_str(), nullptr, 16)) & 0x7FFFF;
-            high = static_cast<uint32_t>(strtoul(opt.trace.c_str() + dash + 1, nullptr, 16)) & 0x7FFFF;
+            const size_t colon = opt.trace.find(':');
+            std::stringstream list(opt.trace.substr(0, colon));
+            for (std::string part; std::getline(list, part, ',');) {
+                const size_t dash = part.find('-');
+                const uint32_t low = static_cast<uint32_t>(strtoul(part.c_str(), nullptr, 16)) & 0x7FFFF;
+                const uint32_t high = dash == std::string::npos ? low : static_cast<uint32_t>(strtoul(part.c_str() + dash + 1, nullptr, 16)) & 0x7FFFF;
+                if (high >= low) {
+                    parts.emplace_back(low, high);
+                }
+            }
             file = fopen(opt.trace.c_str() + colon + 1, "wb");
         }
-        if (file && high >= low) {
-            fwrite(machine->ram() + low, 1, high - low + 1, file);
+        for (const auto &[low, high] : parts) {
+            if (file) {
+                fwrite(machine->ram() + low, 1, high - low + 1, file);
+            }
+        }
+        if (file) {
             fflush(file);
         }
     }
@@ -4658,7 +4672,7 @@ void Usage() {
             "  --dump-ram F:FILE      write work RAM after frame F (and FILE.video, .objects, .regs); more than once\n"
             "  --check-rewrites       run every rewritten routine and its original, and report differences\n"
             "  --no-rewrites          run the game's own routines where the sources have rewrites\n"
-            "  --trace LOW-HIGH:FILE  those bytes of work RAM after every frame, appended to FILE\n"
+            "  --trace LOW-HIGH,...:FILE  those bytes of work RAM after every frame, appended to FILE\n"
             "  --watch LOW[-HIGH]     report the 68000's writes to these addresses (hex), with who made them\n"
             "  --keys TICK:KEY,...    keys pressed at those ticks of the screen: p (stop/go), o (a frame on),\n"
             "                         - and = (speed), n and h (a Multi game run's next game, fast forward on/off), s (F12),\n"

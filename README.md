@@ -8,7 +8,7 @@
 
 <p><img src="pictures/clip.webp" width="760" alt="The game in motion: four fights"></p>
 
-**Version 0.3.7, in development. No download yet.**<br>
+**Version 0.3.8, in development. No download yet.**<br>
 [Watch on YouTube](https://www.youtube.com/@3SDEV) &nbsp;·&nbsp; [What you need](#what-you-need) &nbsp;·&nbsp; [Build it yourself](#build-it-yourself)
 
 </div>
@@ -100,6 +100,12 @@ Nothing of the game is in this code or in the program it builds. The fights, pic
 
 <h2><img src="pictures/title-6.png" height="28" alt="Legal"></h2>
 
-An unofficial fan project, free, and not affiliated with or endorsed by Capcom. Street Fighter and its characters belong to Capcom. The screenshots show the game running from a player's own copy.
+**This is an unofficial fan project.** It is not made, approved or supported by Capcom, and has no connection to them. It's free and not monetized in any way.
 
-The code is under the [GNU GPL v3](LICENSE), like SF3comp's.
+**The game is not included.** There is no game file, and no game code, art, music or sound, in the source or in the program it builds. It only runs with your own copy of the game, which it reads and never changes. Please don't ask for game files or links to them here.
+
+**What belongs to Capcom.** *Street Fighter*, *Street Fighter III: 3rd Strike*, the characters, the art and the music belong to Capcom Co., Ltd. The names are used only to say which game this works with. The pictures on this page show the game running from a player's own copy, and what they show of it is Capcom's too.
+
+**What is ours to share.** The code is free software under the [GNU GPL v3](LICENSE), like SF3comp's: you may use, change and share it under the same terms. It comes with no warranty. Code by others keeps its own license, listed in the [third-party notices](source/THIRD_PARTY_NOTICES.md).
+
+**Do you hold rights to something here?** Please open an issue on this page and say what it is. It will be looked at promptly, and removed if it shouldn't be here.

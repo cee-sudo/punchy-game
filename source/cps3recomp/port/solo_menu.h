@@ -52,7 +52,7 @@ private:
 
 class SoloMenu {
 public:
-    enum class Page { Main, Pause, Options, Game, Controls, Screen, Sound, Training, Sparring, Again, Continue, Moves, Confirm };
+    enum class Page { Main, Pause, Options, Game, Controls, Screen, Sound, Training, Train, Sparring, Again, Continue, Moves, Confirm };
     enum class Do { None, Close, GoOn, Arcade, Training, Sparring, Restart, StartOver, Select, Title, Quit, Buttons, FullScreen };
     enum class Blip { None, Move, Choose, Back };
 
@@ -135,7 +135,7 @@ private:
     std::string m_winner, m_result; // (the match just over: who won, and the score in words)
     bool m_won = false;
     void DrawAfter(uint32_t *pixels, int width, int height) const;
-    std::string m_mine[4]; // (whose portraits are in the main menu, by kMainFaces: Sparring's, Training's, Arcade's, Career's)
+    std::string m_mine[3]; // (whose portraits are in the main menu, by kMainFaces: Career's, Arcade's, Training's)
     int m_moves = 0; // (the character whose moves are shown)
     bool m_dirty = false;
     Blip m_blip = Blip::None;

@@ -69,15 +69,21 @@ struct Habits {
     double wits;                   // 0-1: how much it goes by what the other has been doing
     double judge;                  // pixels: how wrong it is about the distance
     double calm;                   // 0-1: waits for a reason to press a button
+    double grabs;                  // times as many throws (D: 1)
+    double after;                  // of 100: hits back after its own parry (the replays': PLAYERS.md)
+    double wake;                   // of 100: goes at one who is getting up (the replays': D 67, C 69, B 73, A 89 within 65 frames)
 };
 constexpr Habits kRanks[] = {
-    /* new */ {0, 0, 1, 29, 23, 38, 45, 12, 22, 30, 5, 30, 0.10, 24, 0.15},
-    /* D */ {2, 0, 3, 25, 19, 58, 66, 28, 48, 52, 25, 16, 0.40, 15, 0.40},
-    /* C */ {37, 1, 5, 23, 17, 68, 76, 40, 64, 68, 45, 10, 0.62, 11, 0.55},
-    /* B */ {36, 8, 8, 21, 16, 78, 84, 52, 78, 82, 65, 6, 0.80, 8, 0.70},
-    /* A */ {50, 14, 11, 20, 15, 86, 90, 62, 88, 92, 82, 3, 0.95, 5, 0.80},
+    /* new */ {0, 0, 2, 29, 23, 25, 38, 12, 22, 30, 5, 30, 0.10, 24, 0.15, 0.7, 12, 45},
+    /* D */ {3, 0, 8, 25, 19, 24, 38, 28, 48, 52, 25, 16, 0.40, 15, 0.40, 1.0, 26, 66},
+    /* C */ {55, 1, 18, 23, 17, 36, 54, 40, 64, 68, 45, 10, 0.62, 11, 0.55, 3.3, 39, 72},
+    /* B */ {50, 8, 24, 21, 16, 45, 63, 52, 78, 82, 65, 6, 0.80, 8, 0.70, 4.3, 42, 78},
+    /* A */ {62, 14, 30, 20, 15, 55, 73, 62, 88, 92, 82, 3, 0.95, 5, 0.80, 6.0, 58, 92},
 };
 constexpr const char *kKeys[] = {"gill", "alex", "ryu", "yun", "dudley", "necro", "hugo", "ibuki", "elena", "oro", "yang", "ken", "sean", "urien", "gouki", "gouki", "chunli", "makoto", "q", "twelve", "remy"};
+// From lying on the floor to being free again, the usual way and the quick one (frames, in kKeys' order; measured 2026-12-26 over 24 matches of
+// bots; 74 and 48 where there were too few). Some fighters lie a little longer or shorter on their front: whoever plays them learns the rhythm
+constexpr int kRise[][2] = {{74, 48}, {66, 48}, {76, 49}, {74, 48}, {74, 48}, {58, 48}, {74, 48}, {59, 41}, {63, 49}, {68, 49}, {56, 40}, {74, 47}, {76, 49}, {75, 50}, {75, 48}, {75, 48}, {74, 48}, {74, 48}, {61, 48}, {58, 48}, {66, 46}};
 constexpr uint16_t kLP = kPunch1, kMP = kPunch2, kHP = kPunch3, kLK = kKick1, kMK = kKick2, kHK = kKick3;
 constexpr uint16_t kAnyButton = kLP | kMP | kHP | kLK | kMK | kHK;
 constexpr uint32_t kCharacterOf = 0x3C0;
@@ -138,12 +144,12 @@ public:
             const char *name;
             double share, bold, jumpy, grabs, keeps;
         } kStyles[] = {
-            {"a bit of everything", 30, 0.50, 0.7, 0.50, 0.2},
+            {"a bit of everything", 30, 0.55, 0.8, 0.50, 0.2},
             {"rushes in", 18, 1.00, 0.6, 0.35, 0.0},
-            {"waits", 16, 0.08, 0.2, 0.30, 0.4},
-            {"jumps", 14, 0.60, 4.0, 0.30, 0.1},
-            {"grabs", 12, 0.80, 0.3, 5.00, 0.0},
-            {"keeps away", 10, 0.10, 0.3, 0.15, 2.0},
+            {"waits", 16, 0.08, 0.35, 0.30, 0.4},
+            {"jumps", 14, 0.60, 2.4, 0.30, 0.1},
+            {"grabs", 12, 0.80, 0.4, 2.50, 0.0},
+            {"keeps away", 10, 0.10, 0.4, 0.15, 2.0},
         };
         // (each fighter's own: how the 3rd Strike community describes them being played, not measured. In kKeys' order)
         static constexpr int kOwn[] = {0, 4, 0, 1, 1, 5, 4, 3, 2, 3, 1, 1, 1, 0, 5, 5, 2, 1, 2, 3, 5};
@@ -169,7 +175,7 @@ public:
         }
         m_bold = std::clamp(Bell(style->bold, 0.08), 0.08, 1.0); // (goes at the other, or waits for it)
         m_jumpy = std::max(0.05, style->jumpy * std::exp(Bell(0, 0.2)));
-        m_grabs = std::max(0.1, style->grabs * std::exp(Bell(0, 0.2)));
+        m_grabs = std::max(0.1, m_h.grabs * style->grabs * std::exp(Bell(0, 0.2)));
         m_keeps = std::max(0.0, Bell(style->keeps, 0.08));
         m_reads = {};
         Round();
@@ -194,6 +200,8 @@ public:
         m_x = Word16(me + sfiii3::kX);
         m_right = Word16(other + sfiii3::kX) > m_x;
         const int far = std::abs(where.x - m_x);
+        const int left = Word16(sfiii3::kCameraLeft[0]) - 164 + 24, right = Word16(sfiii3::kCameraRight[0]) + 164 - 24; // (the walls: battle.cpp's Back)
+        m_back = m_right ? m_x - left : right - m_x, m_theirBack = m_right ? right - where.x : where.x - left;
         const int y = Word16(me + sfiii3::kY);
         const int doing = Ram16(me + sfiii3::kDoing), which = Ram16(me + sfiii3::kWhich);
         const uint8_t guarding = Ram8(me + sfiii3::kBlocking); // (1-4 while guarding: its "doing" is then 1 as well, reactions 4-6; hits are 12 and up: measured)
@@ -212,6 +220,17 @@ public:
             }
         }
         m_thrown = thrown;
+        // Its own parry: what it was for (everything stands still some 16 frames then: long enough to have it ready)
+        const bool parried = Ram16(me + sfiii3::kHurtStop) == 0xFFF1;
+        if (parried && !m_didParry && y <= 0) {
+            m_steps.clear();
+            m_guard = 0;
+            if (Of100(m_h.after) && Take(far, 16)) {
+                m_steps.insert(m_steps.begin(), Step{5, 0, 15});
+                Tell("PARRIED", far, y);
+            }
+        }
+        m_didParry = parried;
         if (hurt && !m_hurt) {
             Tell("hit", far, y);
             m_steps.clear();
@@ -339,6 +358,17 @@ private:
         }
         m_otherStep = Ram16(other + sfiii3::kStep);
         m_padWas = pad;
+        // (the other on the floor: for how long, and whether it is getting up the quick way)
+        const uint8_t quick = Ram8(other + 0x403);
+        if (s.down && s.y <= 0) {
+            m_quick |= m_quickWas == 1 && quick == 0;
+            if (++m_floor == 1) {
+                m_pressing = Of100(m_h.wake * (0.8 + 0.4 * m_bold)); // (goes at it as it gets up, or lets it: Decide)
+            }
+        } else {
+            m_quick = false, m_floor = 0;
+        }
+        m_quickWas = quick;
         // (its projectiles: the game's third list of objects; training.cpp's Projectiles)
         int at = Word16(0x02068A96 + 6);
         for (int n = 0; at >= 0 && at < 128 && n < 30; n++) {
@@ -719,7 +749,7 @@ private:
             m_steps.clear();
             m_plan = "jump seen";
             if (Of100(keen) && AntiAir(far, static_cast<int>(&j == &ready ? m_h.ready : m_h.eyes))) {
-            } else if (Of100(m_h.parry * 1.5)) {
+            } else if (Of100(m_h.parry)) {
                 m_steps = {{5, 0, 2 + Roll(8)}, {6, 0, 3}, {5, 0, 12}};
             } else if (Of100(m_h.guard + 12)) {
                 Guard(20 + Roll(12), true);
@@ -757,9 +787,9 @@ private:
             const double jumps = 8 + 80 * m_h.wits * m_reads.shoots.often;
             const int there = std::max(1, (f.shot - 30) / 8 - static_cast<int>(&f == &ready ? m_h.ready : m_h.eyes)); // (frames until it is here)
             const int d = Roll(100);
-            if (d < m_h.parry * 4) {
+            if (d < m_h.parry * 1.3) {
                 m_steps = {{5, 0, std::max(1, there - 6 + Roll(7))}, {6, 0, 3}, {5, 0, 10}};
-            } else if (d < m_h.parry * 4 + jumps && far > 120) {
+            } else if (d < m_h.parry * 1.3 + jumps && far > 120) {
                 Hold(6, std::max(1, there - 14));
                 Jump(true, far < 215);
             } else if (Of100(m_h.guard + 22)) {
@@ -801,9 +831,12 @@ private:
         const Seen &still = At(4); // (a big move is plainly still going on, or the other is in the air)
         const int frames = n ? -n->onBlock : still.doing == 4 && !still.live ? (still.y > 20 ? 30 : 14) : 0;
         const int late = static_cast<int>(std::max(0.0, Bell(9 - 9 * m_h.wits, 2)));
+        if (static const bool told = getenv("SOLO_SPAR_LOG") != nullptr; told) {
+            fprintf(stderr, "AFTER far %d frames %d late %d met %d/%d button %x known %d\n", far, frames, late, s.doing, s.which, s.button, n ? n->onBlock : 99);
+        }
         m_steps.clear();
         if (frames >= 5 && Of100(m_h.punish + 8) && Take(far, frames - late)) {
-            m_plan = "guarded, punished";
+            Tell("PUNISH", far, frames), m_plan = "guarded, punished";
             if (late) {
                 m_steps.insert(m_steps.begin(), Step{1, 0, late});
             }
@@ -816,6 +849,7 @@ private:
                 {n && n->onBlock > 0 ? 0.2 : 0.7, [&] { Strike(far); }},
                 {0.35, [&] { Hold(4, 10 + Roll(12)); }},
                 {far < 75 ? 0.35 * m_grabs : 0, [&] { Throw(far); }},
+                {m_h.parry / 13, [&] { m_steps = {{Of100(55) ? 6 : 2, 0, 3}, {5, 0, 5}}; m_plan = "parry, in a string"; }},
                 {0.08 + 0.12 * m_jumpy, [&] { Jump(false, false); }}});
     }
     void GetUp(int far) {
@@ -827,7 +861,7 @@ private:
                 {(0.35 + 0.3 * m_bold) * (1.2 - wise * 0.8), [&] { AntiAir(far, 12); }}, // (the uppercut)
                 {far < 80 ? 0.4 * m_grabs : 0, [&] { Throw(far); }},
                 {0.15 * m_jumpy, [&] { Jump(Of100(40)); }},
-                {m_h.parry / 30, [&] { m_steps = {{Of100(60) ? 6 : 2, 0, 3}, {5, 0, 8}}; }}});
+                {m_h.parry / 45, [&] { m_steps = {{Of100(60) ? 6 : 2, 0, 3}, {5, 0, 8}}; }}});
     }
     // A button that reaches from here, for what the other seems to do
     void Strike(int far, bool quick = false) {
@@ -890,12 +924,47 @@ private:
         const Seen &s = At(6);
         const double guards = Read(m_reads.guards, 0.5), presses = Read(m_reads.buttons, 0.35), out = Read(m_reads.jumpsOut, 0.1);
         const int life = Ram8(sfiii3::kPlayer[m_me] + sfiii3::kLife), theirs = Ram8(sfiii3::kPlayer[1 - m_me] + sfiii3::kLife);
-        const double push = std::clamp(m_bold + (theirs - life) / 260.0 + (Ram8(sfiii3::kClock) < 0x20 && life < theirs ? 0.3 : 0), 0.1, 1.0); // (behind: goes at it)
+        // The corners: with its back to one it wants out, and going back is no use; with the other in one it stays on it
+        const double stuck = m_back < 70 ? 1 : 0, caught = m_theirBack < 90 && !stuck ? m_h.wits : 0;
+        const double push = std::clamp(m_bold + 0.35 * caught + 0.2 * stuck * m_h.wits + (theirs - life) / 260.0 + (Ram8(sfiii3::kClock) < 0x20 && life < theirs ? 0.3 : 0), 0.1, 1.0); // (behind: goes at it)
         if (Tell("decides", far, 0); s.down) { // The other on the floor: near it, and ready for its getting up
             m_plan = "waiting for it to get up";
-            if (far > 88 + Roll(20)) {
+            if (far > (m_pressing ? 78 : 88) + Roll(20)) {
                 far > 170 && Of100(50) ? Dash() : Hold(6, std::min(4 + (far - 84) / 3, 18));
                 return;
+            }
+            // (people swing at the air here too: two in three attack within 65 frames of the fall, at every rank)
+            if (m_floor > 4 && m_floor < 30 && Of100(28)) {
+                Press(Of100(50) ? 2 : 5, std::array{kMP, kMK, kLP, kHP}[static_cast<size_t>(Roll(4))]);
+                m_plan = "swings while it is down";
+                return;
+            }
+            // Going at it as it gets up: something that is out the moment it is free, or a throw just after (it cannot be thrown for 6 frames)
+            if (m_pressing && m_floor > 11) {
+                const int who = Ram16(sfiii3::kPlayer[1 - m_me] + kCharacterOf);
+                const int left = kRise[who >= 0 && who < static_cast<int>(std::size(kRise)) ? who : 2][m_quick] - m_floor + static_cast<int>(Bell(1, m_h.judge / 5));
+                const Normal *n = Best([&](const Normal &n) -> double {
+                    return n.reach < far || n.startup > 14 || n.place == 1 + (far < 72) || (n.button & (n.button - 1)) ? 0 : 20 + n.cancels * 8 + (n.guard == 1) * 6 + std::clamp(n.onBlock, -10, 4) + Roll(10);
+                });
+                const double sits = Read(m_reads.wakeGuard, 0.5);
+                if (Of100(100 * Read(m_reads.wakeButton, 0.3) * m_h.calm * 0.6)) {
+                    m_pressing = false; // (it always presses something: rather guarded, below)
+                } else if (far < 80 && Of100(std::min(60.0, 22 * m_grabs * (0.5 + sits)))) {
+                    m_pressing = false;
+                    Hold(2, std::max(1, left + 6));
+                    Throw(far);
+                    m_plan = "throws as it gets up";
+                    return;
+                } else if (n && left > 0) {
+                    m_pressing = false;
+                    Hold(2, std::max(1, left - n->startup));
+                    Use(*n);
+                    if (Of100(m_h.combo)) {
+                        GoOn(*n);
+                    }
+                    m_plan = "hits as it gets up";
+                    return;
+                }
             }
             if (!At(1).down || !m_h.wits) {
                 return;
@@ -920,15 +989,15 @@ private:
         if (far < 88) {
             m_plan = mine ? "pressing on" : "close";
             Choices all = {
-                {(0.75 + 1.3 * presses + 1.6 * grabbed) * (mine ? 1.1 : 0.8) * (0.4 + 1.2 * m_bold), [&] { Strike(far, presses > 0.5); }},
-                {m_grabs * (0.35 + 1.4 * guards * guards) * (far < 76 ? 1 : 0.6) + 3.5 * std::pow(guards, 5) * m_h.wits, [&] { Throw(far); m_plan = "throw"; }},
+                {(1.45 + 1.3 * presses + 1.6 * grabbed) * (mine ? 1.1 : 0.8) * (0.4 + 1.2 * m_bold), [&] { Strike(far, presses > 0.5); }},
+                {m_grabs * (0.35 + 1.4 * guards * guards) * (far < 76 ? 1 : 0.6) * (1 + 0.4 * caught) + 3.5 * std::pow(guards, 5) * m_h.wits, [&] { Throw(far); m_plan = "throw"; }},
                 {0.45 * guards * Read(m_reads.crouches, 0.6) * (mine ? 1.2 : 0.7), [&] { Overhead(far); m_plan = "overhead"; }},
                 {((mine ? 0.35 : 0.9) + 1.2 * presses * m_h.calm) * (1 - 0.9 * std::min(grabbed * 1.6, 1.0)) * (1.6 - 1.2 * m_bold), [&] { Guard(8 + Roll(16), false); m_plan = "guards, close"; }},
-                {0.35 + 0.6 * m_keeps + 0.9 * m_h.wits * (2 * grabbed + 0.5 * presses), [&] { Hold(4, 7 + Roll(8)); m_watch = Watch::Swing; m_plan = "steps back"; }},
-                {0.07 * m_jumpy + 1.5 * grabbed * grabbed, [&] { Jump(false); m_plan = "jump, close"; }},
+                {(0.35 + 0.6 * m_keeps + 0.9 * m_h.wits * (2 * grabbed + 0.5 * presses)) * (1 - 0.9 * stuck), [&] { Hold(4, 7 + Roll(8)); m_watch = Watch::Swing; m_plan = "steps back"; }},
+                {0.07 * m_jumpy + 1.5 * grabbed * grabbed + 0.45 * stuck * (0.4 + m_h.wits), [&] { Jump(stuck > 0, stuck <= 0); m_plan = "jump, close"; }},
                 {0.35 * out * 2, [&] { Hold(2, 8 + Roll(8)); m_watch = Watch::Jump; m_plan = "waits for the jump out"; }},
-                {m_h.parry / 25, [&] { m_steps = {{Of100(60) ? 6 : 2, 0, 3}, {5, 0, 7}}; m_plan = "parry, guessed"; }},
-                {0.16, [&] { Safe(far); m_plan = "special, close"; }},
+                {m_h.parry / 14, [&] { m_steps = {{Of100(60) ? 6 : 2, 0, 3}, {5, 0, 3}}; m_plan = "parry, guessed"; }},
+                {0.30 + 0.35 * (1 - m_h.wits), [&] { Safe(far); m_plan = "special, close"; }},
             };
             Choose(all);
         } else if (far < 165) {
@@ -938,15 +1007,16 @@ private:
             const double swings = Read(m_reads.swings, 0.3), jumps = Read(m_reads.jumpsIn, 0.2);
             const bool inReach = far + Bell(0, m_h.judge) < reach + 4;
             Choices all = {
-                {inReach ? 0.9 + 0.4 * push + 0.9 * swings + 1.2 * grabbed : (1 - m_h.calm) * 0.55, [&] { Strike(inReach ? far : reach - 5); m_plan = "poke"; }},
+                {inReach ? 1.8 + 0.4 * push + 0.9 * swings + 1.2 * grabbed : (1 - m_h.calm) * 0.55, [&] { Strike(inReach ? far : reach - 5); m_plan = "poke"; }},
                 {(0.4 + 1.1 * push + 0.5 * guards) / (1 + m_keeps), [&] { StepIn(far); m_plan = "walks in"; }},
-                {0.35 + 1.5 * swings * m_h.wits + 1.2 * std::pow(1 - push, 3), [&] { Bait(far); m_plan = "waits for a miss"; }},
-                {0.25 + 0.5 * (1 - push) + 0.9 * m_keeps, [&] { Hold(4, 7 + Roll(12)); m_plan = "walks back"; }},
+                {0.35 + 1.5 * swings * m_h.wits + 1.2 * std::pow(1 - push, 3) * (1 - 0.7 * stuck), [&] { Bait(far); m_plan = "waits for a miss"; }},
+                {(0.25 + 0.5 * (1 - push) + 0.9 * m_keeps) * (1 - 0.9 * stuck), [&] { Hold(4, 7 + Roll(12)); m_plan = "walks back"; }},
                 {0.3 + 0.9 * m_h.calm * jumps, [&] { Guard(8 + Roll(14), false); m_watch = Watch::Jump; m_plan = "waits, guarding"; }},
-                {0.36 * m_jumpy * (1.2 - 0.6 * m_h.wits) + 0.35 * Read(m_reads.shoots, 0.1), [&] { Jump(true, !Of100(22)); m_plan = "jumps in"; }},
+                {2.4 * m_jumpy * (1.2 - 0.6 * m_h.wits) + 0.35 * Read(m_reads.shoots, 0.1), [&] { Jump(Of100(85), Of100(62)); m_plan = "jumps in"; }},
                 {0.22 * push * (0.5 + guards), [&] { Dash(); Of100(std::min(45 * m_grabs, 80.0) + 35 * guards) ? Throw(60) : Strike(70, true); m_plan = "dash in"; }},
-                {0.22, [&] { Safe(far); m_plan = "special"; }},
+                {0.42 + 0.45 * (1 - m_h.wits), [&] { Safe(far); m_plan = "special"; }},
                 {0.12 * push, [&] { Overhead(far); m_plan = "overhead from afar"; }},
+                {Threatened(far) ? m_h.parry / 10 : 0, [&] { m_steps = {{Of100(65) ? 6 : 2, 0, 3}, {5, 0, 3}}; m_plan = "parry, guessed"; }},
             };
             Choose(all);
         } else {
@@ -956,7 +1026,7 @@ private:
                 {0.35 * push, [&] { Dash(); m_plan = "dashes closer"; }},
                 {0.6 + 1.8 * m_keeps, [&] { Shoot(far); m_plan = "fireball"; }},
                 {0.3 + 0.5 * (1 - push), [&] { Hold(Of100(50) ? 2 : 4, 10 + Roll(18)); m_watch = Watch::Jump; m_plan = "waits, far"; }},
-                {far < 230 ? 0.3 * m_jumpy + 0.4 * m_h.wits * Read(m_reads.shoots, 0.1) : 0, [&] { Jump(true); m_plan = "jumps in, far"; }},
+                {far < 230 ? 2.1 * m_jumpy + 0.4 * m_h.wits * Read(m_reads.shoots, 0.1) : 0, [&] { Jump(true, Of100(62)); m_plan = "jumps in, far"; }},
             };
             Choose(all);
         }
@@ -994,10 +1064,11 @@ private:
     const Normal *m_mine = nullptr;
     const char *m_plan = "";
     double m_bold = 0.5, m_jumpy = 0.5, m_grabs = 0.5, m_keeps = 0.2;
-    int m_head = 0, m_age = 0, m_next = 0, m_idle = 5, m_guard = 0, m_rise = 0, m_x = 0, m_touched = -1000, m_testAge = 0, m_parried = -1000, m_apart = 0, m_otherStep = 0;
+    int m_head = 0, m_age = 0, m_next = 0, m_idle = 5, m_guard = 0, m_rise = 0, m_x = 0, m_back = 500, m_theirBack = 500, m_floor = 0, m_touched = -1000, m_testAge = 0, m_parried = -1000, m_apart = 0, m_otherStep = 0;
     uint16_t m_padWas = 0;
+    uint8_t m_quickWas = 0;
     bool m_right = false, m_hurt = false, m_down = false, m_thrown = false, m_wasAir = false, m_guarding = false, m_wake = false, m_mash = false, m_standing = false, m_wasHit = false;
-    bool m_comes = false, m_jumpSeen = false, m_swingSeen = false, m_shotSeen = false, m_jumped = false, m_swung = false, m_shot = false;
+    bool m_quick = false, m_pressing = false, m_didParry = false, m_comes = false, m_jumpSeen = false, m_swingSeen = false, m_shotSeen = false, m_jumped = false, m_swung = false, m_shot = false;
 };
 
 struct {
@@ -1145,7 +1216,10 @@ void SparringBeforeFrame(Machine &m) {
             m.players[p] = g_spar.held[p] = g_spar.who[p].Frame(pads[1 - p]);
         } else {
             g_spar.who[p].Round();
-            m.players[p] = g_spar.held[p] = 0;
+            g_spar.held[p] = 0;
+            if (g_spar.on) {
+                m.players[p] = 0;
+            } // (the checks: --auto finds its way through the menus)
         }
     }
     static const bool watched = getenv("SOLO_FIGHTS") != nullptr;
