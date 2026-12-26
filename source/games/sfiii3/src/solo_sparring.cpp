@@ -57,6 +57,7 @@ struct Knows {
     size_t skillCount;
 };
 #include "solo_bot.inc"
+#include "solo_hands.inc"
 
 // How good it is. The numbers a rank is known by (parries, throws got out of, quick rises) are the replays' (PLAYERS.md); the
 // others are set so that the ranks beat each other and stay human
@@ -74,11 +75,10 @@ struct Habits {
     double wake;                   // of 100: goes at one who is getting up (the replays': D 67, C 69, B 73, A 89 within 65 frames)
 };
 constexpr Habits kRanks[] = {
-    /* new */ {0, 0, 2, 29, 23, 25, 38, 12, 22, 30, 5, 30, 0.10, 24, 0.15, 0.7, 12, 45},
     /* D */ {3, 0, 8, 25, 19, 24, 38, 28, 48, 52, 25, 16, 0.40, 15, 0.40, 1.0, 26, 66},
-    /* C */ {55, 1, 18, 23, 17, 36, 54, 40, 64, 68, 45, 10, 0.62, 11, 0.55, 3.3, 39, 72},
-    /* B */ {50, 8, 24, 21, 16, 45, 63, 52, 78, 82, 65, 6, 0.80, 8, 0.70, 4.3, 42, 78},
-    /* A */ {62, 14, 30, 20, 15, 55, 73, 62, 88, 92, 82, 3, 0.95, 5, 0.80, 6.0, 58, 92},
+    /* C */ {55, 1, 18, 23, 17, 34, 52, 36, 56, 60, 40, 12, 0.54, 12, 0.55, 3.3, 39, 72},
+    /* B */ {50, 8, 24, 21, 16, 45, 62, 48, 74, 78, 60, 7, 0.76, 9, 0.70, 4.3, 42, 78},
+    /* A */ {62, 14, 30, 20, 15, 66, 82, 64, 94, 94, 88, 2, 0.97, 4, 0.80, 6.0, 58, 92},
 };
 constexpr const char *kKeys[] = {"gill", "alex", "ryu", "yun", "dudley", "necro", "hugo", "ibuki", "elena", "oro", "yang", "ken", "sean", "urien", "gouki", "gouki", "chunli", "makoto", "q", "twelve", "remy"};
 // From lying on the floor to being free again, the usual way and the quick one (frames, in kKeys' order; measured 2026-12-26 over 24 matches of
@@ -132,7 +132,8 @@ public:
     explicit Fighter(int side) : m_me(side) {}
     void Meet(int rank, uint32_t seed) { // someone new to play against
         m_dice.seed(seed);
-        m_h = kRanks[std::clamp(rank, 0, static_cast<int>(std::size(kRanks)) - 1)];
+        m_rank = std::clamp(rank, 1, static_cast<int>(std::size(kRanks))); // (1: D. 0 was a rank below it, up to 0.3.12)
+        m_h = kRanks[m_rank - 1];
         // (within a rank people differ)
         for (double *v : {&m_h.quickRise, &m_h.tech, &m_h.parry, &m_h.guard, &m_h.string, &m_h.antiAir, &m_h.punish, &m_h.combo, &m_h.confirm}) {
             *v = std::clamp(*v * std::exp(Bell(0, 0.14)), 0.0, 96.0);
@@ -261,12 +262,13 @@ public:
         m_wasAir &= hurt;
         m_hurt = hurt;
         if (hurt) {
-            return m_guard > 0 || m_down ? Pad({1, 0, 1}) : m_mash && m_age / 4 % 2 ? Pad({2, kLK, 1}) : 0;
+            return m_guard > 0 || m_down ? Pad({m_idle == 4 ? 4 : 1, 0, 1}) : m_mash && m_age / 4 % 2 ? Pad({2, kLK, 1}) : 0;
         }
         // Guarding: it knows what it is guarding, and what it can do about it once free
         if (guards) {
             if (!m_guarding) {
                 Tell("guarded", far, y);
+                m_high = Of100(40 - 7 * m_rank);
                 m_steps.clear();
                 m_guard = Of100(m_h.string) ? 200 : 4 + Roll(8);
             }
@@ -284,7 +286,7 @@ public:
         }
         if (m_guard > 0) {
             m_guard--;
-            return Pad({m_standing || now.y > 20 ? 4 : 1, 0, 1});
+            return Pad({m_standing || now.y > 20 || (guards && m_high) ? 4 : 1, 0, 1});
         }
         if (!m_steps.empty()) {
             return Play(me);
@@ -295,10 +297,11 @@ public:
                 m_wasHit = Ram16(other + sfiii3::kDoing) == 1 && Ram16(other + sfiii3::kWhich) >= 8;
             }
             m_next = m_age - m_touched < 40 ? 1 + Roll(static_cast<int>(12 - 9 * m_h.wits)) : 3 + Roll(8);
-            return 0;
+            m_piece = nullptr; // (a new one from where it then stands)
+            return y > 0 ? 0 : Pad({During(), 0, 1});
         }
         if (--m_next > 0) {
-            return Pad({Threatened(far) && m_idle != 1 && Of100(m_h.guard) ? 1 : m_idle, 0, 1});
+            return Pad({Idle(far), 0, 1});
         }
         Decide(far);
         return m_guard > 0 ? Pad({m_standing ? 4 : 1, 0, 1}) : m_steps.empty() ? 0 : Play(me);
@@ -434,7 +437,8 @@ private:
         (void)y;
     }
 
-    uint16_t Pad(const Step &s) const {
+    uint16_t Pad(const Step &s) {
+        m_lastDir = s.dir;
         const bool towards = s.dir % 3 == 0, back = s.dir % 3 == 1;
         uint16_t out = s.buttons;
         out |= s.dir >= 7 ? kUp : s.dir <= 3 ? kDown : 0;
@@ -469,6 +473,62 @@ private:
             }
         }
         return out;
+    }
+    // ---- Its hand on the stick while nothing is decided: as real players of its rank moved theirs (solo_hands.inc) ----
+    enum class Way { Any, Closer, Away, Guarded, Still };
+    // One of the pieces from so far away; of a few, the one that goes the wanted way most
+    const uint8_t *Piece(int far, Way way) {
+        const int *of = kHandsOf[std::clamp(m_rank - 1, 0, 3)][far < 88 ? 0 : far < 165 ? 1 : 2];
+        const uint8_t *best = nullptr;
+        double most = -1e9;
+        for (int n = way == Way::Any ? 3 : 5; n > 0; n--) {
+            const uint8_t *piece = kHands + kHandStart[of[0] + Roll(of[1])];
+            double sum = 0, all = 0;
+            for (const uint8_t *q = piece; *q; q += 2) {
+                const int dir = q[0], frames = q[1];
+                all += frames;
+                sum += frames * (way == Way::Closer ? (dir % 3 == 0) - (dir % 3 == 1) - (dir < 3) * 0.3
+                                 : way == Way::Away ? (dir == 4 || dir == 7) * 1.0 - (dir % 3 == 0)
+                                 : way == Way::Guarded ? (dir == 1 || dir == 4) * 1.0 - (dir > 6) * 4.0
+                                                       : (dir < 3 || dir == 5) * 1.0 - (dir > 6) * 4.0);
+            }
+            sum = (way == Way::Any ? 0 : sum) + (piece[0] == m_lastDir ? 0.4 * all : 0); // (rather one that goes on from what is held)
+            if (all > 0 && sum / all > most) {
+                most = sum / all, best = piece;
+            }
+        }
+        return best;
+    }
+    // Moves so for about so many frames
+    void Move(int far, Way way, int frames) {
+        for (const uint8_t *q = Piece(far, way); q && *q && frames > 0; q += 2) {
+            Hold(q[0], std::min<int>(q[1], frames));
+            frames -= q[1];
+        }
+        if (frames > 0 && way == Way::Closer) {
+            Hold(6, frames);
+        }
+    }
+    int Idle(int far) {
+        if (!m_piece || !*m_piece) {
+            m_piece = Piece(far, Way::Any), m_pieceAt = 0;
+            m_wary = Of100(m_h.guard);
+        }
+        const int dir = m_piece ? m_piece[0] : 5;
+        if (m_piece && ++m_pieceAt >= m_piece[1]) {
+            m_piece += 2, m_pieceAt = 0;
+        }
+        const bool open = dir != 1 && dir != 4;
+        return Threatened(far) && open && m_wary ? m_idle : dir > 6 ? 5 : dir; // (jumps are decided on)
+    }
+    // During its own move: nothing for a moment, then mostly back again, high or low, as people do
+    int During() {
+        if (--m_duringFor <= 0) {
+            const int r = Roll(100);
+            m_during = r < 42 ? 5 : r < 72 ? 4 : r < 88 ? 1 : r < 95 ? 6 : 2;
+            m_duringFor = 12 + Roll(28);
+        }
+        return m_during;
     }
     void Hold(int dir, int frames) {
         m_steps.push_back({dir, 0, std::max(frames, 1)});
@@ -835,7 +895,7 @@ private:
             fprintf(stderr, "AFTER far %d frames %d late %d met %d/%d button %x known %d\n", far, frames, late, s.doing, s.which, s.button, n ? n->onBlock : 99);
         }
         m_steps.clear();
-        if (frames >= 5 && Of100(m_h.punish + 8) && Take(far, frames - late)) {
+        if (frames >= 4 && Of100(m_h.punish + 8) && Take(far, frames - late)) {
             Tell("PUNISH", far, frames), m_plan = "guarded, punished";
             if (late) {
                 m_steps.insert(m_steps.begin(), Step{1, 0, late});
@@ -845,9 +905,9 @@ private:
         m_plan = "guarded";
         // Its turn or not: a button back, away, or more guarding
         const double more = Read(m_reads.buttons, 0.4);
-        Choose({{1.2 + more, [&] { Guard(10 + Roll(16), false); }},
-                {n && n->onBlock > 0 ? 0.2 : 0.7, [&] { Strike(far); }},
-                {0.35, [&] { Hold(4, 10 + Roll(12)); }},
+        Choose({{0.75 + more, [&] { Guard(8 + Roll(14), false); }},
+                {n && n->onBlock > 1 ? 0.35 : 1.3, [&] { Strike(far, Of100(60)); }}, // (people press at once: they hit back after one block in five, the bots did after one in fourteen)
+                {0.35, [&] { Move(far, Way::Away, 10 + Roll(12)); }},
                 {far < 75 ? 0.35 * m_grabs : 0, [&] { Throw(far); }},
                 {m_h.parry / 13, [&] { m_steps = {{Of100(55) ? 6 : 2, 0, 3}, {5, 0, 5}}; m_plan = "parry, in a string"; }},
                 {0.08 + 0.12 * m_jumpy, [&] { Jump(false, false); }}});
@@ -883,7 +943,7 @@ private:
         const bool light = (n->button & (kLP | kLK)) != 0;
         if (light && far < 85 && Of100(35 + m_h.combo / 3)) { // (two or three quick ones, one after another)
             for (int times = 1 + Roll(2); times > 0; times--) {
-                Hold(n->crouch ? 2 : 5, 6 + Roll(4));
+                Hold(n->crouch ? 1 : 5, 6 + Roll(4));
                 Use(*n, 1);
             }
         }
@@ -902,7 +962,7 @@ private:
         const bool careful = far < TheirReach() + 25 && Of100(m_h.guard * 0.7 + 30 * m_h.wits);
         Hold(6, careful ? 3 + Roll(5) : 6 + Roll(12));
         if (careful) {
-            Hold(1, 5 + Roll(9));
+            Move(far, Way::Guarded, 5 + Roll(9));
         }
     }
     // Out of reach by a little, so that the other's button misses: then its own turn
@@ -912,7 +972,7 @@ private:
         if (far < want) {
             Hold(4, std::min(4 + (want - far) / 3, 20));
         } else {
-            Hold(5, 8 + Roll(12));
+            Move(far, Way::Any, 8 + Roll(16));
         }
     }
 
@@ -920,7 +980,7 @@ private:
     void Decide(int far) {
         m_standing = false;
         m_watch = Watch::None;
-        m_idle = Threatened(far) && Of100(m_h.guard) ? 1 : Of100(60) ? 2 : 5;
+        m_idle = Of100(50) ? 4 : 1; // (what it guards with, high or low: half and half in the replays)
         const Seen &s = At(6);
         const double guards = Read(m_reads.guards, 0.5), presses = Read(m_reads.buttons, 0.35), out = Read(m_reads.jumpsOut, 0.1);
         const int life = Ram8(sfiii3::kPlayer[m_me] + sfiii3::kLife), theirs = Ram8(sfiii3::kPlayer[1 - m_me] + sfiii3::kLife);
@@ -951,13 +1011,13 @@ private:
                     m_pressing = false; // (it always presses something: rather guarded, below)
                 } else if (far < 80 && Of100(std::min(60.0, 22 * m_grabs * (0.5 + sits)))) {
                     m_pressing = false;
-                    Hold(2, std::max(1, left + 6));
+                    Hold(1, std::max(1, left + 6));
                     Throw(far);
                     m_plan = "throws as it gets up";
                     return;
                 } else if (n && left > 0) {
                     m_pressing = false;
-                    Hold(2, std::max(1, left - n->startup));
+                    Hold(1, std::max(1, left - n->startup));
                     Use(*n);
                     if (Of100(m_h.combo)) {
                         GoOn(*n);
@@ -973,7 +1033,7 @@ private:
             if (Of100(100 * button * m_h.calm)) { // (it always presses something: guarded, then punished)
                 Guard(22 + Roll(10), false);
             } else if (Of100(100 * sits * 0.25)) {
-                Hold(2, 6);
+                Hold(1, 6);
             } else {
                 Hold(m_idle, 4 + Roll(5));
             }
@@ -989,13 +1049,13 @@ private:
         if (far < 88) {
             m_plan = mine ? "pressing on" : "close";
             Choices all = {
-                {(1.45 + 1.3 * presses + 1.6 * grabbed) * (mine ? 1.1 : 0.8) * (0.4 + 1.2 * m_bold), [&] { Strike(far, presses > 0.5); }},
+                {(2.5 + 1.3 * presses + 1.6 * grabbed) * (mine ? 1.1 : 0.8) * (0.4 + 1.2 * m_bold), [&] { Strike(far, presses > 0.5); }},
                 {m_grabs * (0.35 + 1.4 * guards * guards) * (far < 76 ? 1 : 0.6) * (1 + 0.4 * caught) + 3.5 * std::pow(guards, 5) * m_h.wits, [&] { Throw(far); m_plan = "throw"; }},
                 {0.45 * guards * Read(m_reads.crouches, 0.6) * (mine ? 1.2 : 0.7), [&] { Overhead(far); m_plan = "overhead"; }},
-                {((mine ? 0.35 : 0.9) + 1.2 * presses * m_h.calm) * (1 - 0.9 * std::min(grabbed * 1.6, 1.0)) * (1.6 - 1.2 * m_bold), [&] { Guard(8 + Roll(16), false); m_plan = "guards, close"; }},
-                {(0.35 + 0.6 * m_keeps + 0.9 * m_h.wits * (2 * grabbed + 0.5 * presses)) * (1 - 0.9 * stuck), [&] { Hold(4, 7 + Roll(8)); m_watch = Watch::Swing; m_plan = "steps back"; }},
+                {((mine ? 0.35 : 0.9) + 1.2 * presses * m_h.calm) * (0.8 + 1.4 * m_h.wits) * (1 - 0.9 * std::min(grabbed * 1.6, 1.0)) * (1.6 - 1.2 * m_bold), [&] { Move(far, Way::Guarded, 8 + Roll(16)); m_plan = "guards, close"; }},
+                {(0.35 + 0.6 * m_keeps + 0.9 * m_h.wits * (2 * grabbed + 0.5 * presses)) * (1 - 0.9 * stuck), [&] { Move(far, Way::Away, 10 + Roll(14)); m_watch = Watch::Swing; m_plan = "steps back"; }},
                 {0.07 * m_jumpy + 1.5 * grabbed * grabbed + 0.45 * stuck * (0.4 + m_h.wits), [&] { Jump(stuck > 0, stuck <= 0); m_plan = "jump, close"; }},
-                {0.35 * out * 2, [&] { Hold(2, 8 + Roll(8)); m_watch = Watch::Jump; m_plan = "waits for the jump out"; }},
+                {0.35 * out * 2, [&] { Move(far, Way::Still, 8 + Roll(8)); m_watch = Watch::Jump; m_plan = "waits for the jump out"; }},
                 {m_h.parry / 14, [&] { m_steps = {{Of100(60) ? 6 : 2, 0, 3}, {5, 0, 3}}; m_plan = "parry, guessed"; }},
                 {0.30 + 0.35 * (1 - m_h.wits), [&] { Safe(far); m_plan = "special, close"; }},
             };
@@ -1007,11 +1067,11 @@ private:
             const double swings = Read(m_reads.swings, 0.3), jumps = Read(m_reads.jumpsIn, 0.2);
             const bool inReach = far + Bell(0, m_h.judge) < reach + 4;
             Choices all = {
-                {inReach ? 1.8 + 0.4 * push + 0.9 * swings + 1.2 * grabbed : (1 - m_h.calm) * 0.55, [&] { Strike(inReach ? far : reach - 5); m_plan = "poke"; }},
+                {inReach ? 3.2 + 0.4 * push + 0.9 * swings + 1.2 * grabbed : 0.3 + (1 - m_h.calm) * 1.0, [&] { Strike(inReach ? far : reach - 5); m_plan = "poke"; }},
                 {(0.4 + 1.1 * push + 0.5 * guards) / (1 + m_keeps), [&] { StepIn(far); m_plan = "walks in"; }},
                 {0.35 + 1.5 * swings * m_h.wits + 1.2 * std::pow(1 - push, 3) * (1 - 0.7 * stuck), [&] { Bait(far); m_plan = "waits for a miss"; }},
-                {(0.25 + 0.5 * (1 - push) + 0.9 * m_keeps) * (1 - 0.9 * stuck), [&] { Hold(4, 7 + Roll(12)); m_plan = "walks back"; }},
-                {0.3 + 0.9 * m_h.calm * jumps, [&] { Guard(8 + Roll(14), false); m_watch = Watch::Jump; m_plan = "waits, guarding"; }},
+                {(0.25 + 0.5 * (1 - push) + 0.9 * m_keeps) * (1 - 0.9 * stuck), [&] { Move(far, Way::Away, 10 + Roll(20)); m_plan = "walks back"; }},
+                {0.3 + 0.7 * m_h.wits + 0.9 * m_h.calm * jumps, [&] { Move(far, Way::Guarded, 8 + Roll(14)); m_watch = Watch::Jump; m_plan = "waits, guarding"; }},
                 {2.4 * m_jumpy * (1.2 - 0.6 * m_h.wits) + 0.35 * Read(m_reads.shoots, 0.1), [&] { Jump(Of100(85), Of100(62)); m_plan = "jumps in"; }},
                 {0.22 * push * (0.5 + guards), [&] { Dash(); Of100(std::min(45 * m_grabs, 80.0) + 35 * guards) ? Throw(60) : Strike(70, true); m_plan = "dash in"; }},
                 {0.42 + 0.45 * (1 - m_h.wits), [&] { Safe(far); m_plan = "special"; }},
@@ -1022,10 +1082,11 @@ private:
         } else {
             m_plan = "far";
             Choices all = {
-                {(0.9 + 1.3 * push) / (1 + 2 * m_keeps), [&] { Hold(6, 12 + Roll(22)); m_plan = "comes closer"; }},
+                {(0.9 + 1.3 * push) / (1 + 2 * m_keeps), [&] { Move(far, Way::Closer, 12 + Roll(26)); m_plan = "comes closer"; }},
                 {0.35 * push, [&] { Dash(); m_plan = "dashes closer"; }},
                 {0.6 + 1.8 * m_keeps, [&] { Shoot(far); m_plan = "fireball"; }},
-                {0.3 + 0.5 * (1 - push), [&] { Hold(Of100(50) ? 2 : 4, 10 + Roll(18)); m_watch = Watch::Jump; m_plan = "waits, far"; }},
+                {0.3 + 0.5 * (1 - push), [&] { Move(far, Way::Any, 14 + Roll(24)); m_watch = Watch::Jump; m_plan = "waits, far"; }},
+                {(far < 260 ? 0.75 : 0.25) * (1.2 - m_h.wits), [&] { Press(Of100(50) ? 2 : 5, std::array{kMP, kMK, kHP, kLK}[static_cast<size_t>(Roll(4))]); m_plan = "swings from afar"; }},
                 {far < 230 ? 2.1 * m_jumpy + 0.4 * m_h.wits * Read(m_reads.shoots, 0.1) : 0, [&] { Jump(true, Of100(62)); m_plan = "jumps in, far"; }},
             };
             Choose(all);
@@ -1046,7 +1107,7 @@ private:
         if (s && At(12).shot < 0 && Of100(70 - 60 * m_h.wits * m_reads.jumpsIn.often)) {
             Do(s->move, false, s->strength);
         } else if (Of100(60 * m_keeps)) { // (one who keeps away does not walk in for want of a fireball)
-            Hold(far < 220 ? 4 : 2, 10 + Roll(12));
+            Move(far, far < 220 ? Way::Away : Way::Any, 10 + Roll(16));
         } else {
             Hold(6, 10 + Roll(12));
         }
@@ -1063,6 +1124,9 @@ private:
     Test m_test = Test::None;
     const Normal *m_mine = nullptr;
     const char *m_plan = "";
+    const uint8_t *m_piece = nullptr; // (where it is in a piece of a person's movement: Idle)
+    int m_pieceAt = 0, m_during = 5, m_duringFor = 0, m_rank = 0, m_lastDir = 5;
+    bool m_wary = false, m_high = false; // (guards a string standing)
     double m_bold = 0.5, m_jumpy = 0.5, m_grabs = 0.5, m_keeps = 0.2;
     int m_head = 0, m_age = 0, m_next = 0, m_idle = 5, m_guard = 0, m_rise = 0, m_x = 0, m_back = 500, m_theirBack = 500, m_floor = 0, m_touched = -1000, m_testAge = 0, m_parried = -1000, m_apart = 0, m_otherStep = 0;
     uint16_t m_padWas = 0;
@@ -1112,7 +1176,7 @@ uint16_t Trick(const char *name) {
     return back | kDown; // (guards)
 }
 void Watched(bool finished) { // (the match over, or left)
-    WatchMatchOver(FeatureValue("solo_rank"), g_spar.rounds[0], g_spar.rounds[1], finished);
+    WatchMatchOver(std::max(FeatureValue("solo_rank"), 1), g_spar.rounds[0], g_spar.rounds[1], finished);
 }
 bool Fighting() {
     return (Ram8(sfiii3::kLocked[0]) == 0xFF || Ram8(sfiii3::kLocked[1]) == 0xFF) && Ram8(sfiii3::kMatchState) == 2;
@@ -1290,7 +1354,7 @@ void SparringBeforeFrame(Machine &m) {
 }
 
 void RegisterSparring(Game &game) {
-    game.features.push_back({"solo_rank", "Sparring", "Rank", "How good your sparring partner is.", 0, {"New", "D", "C", "B", "A"}});
+    game.features.push_back({"solo_rank", "Sparring", "Rank", "How good your sparring partner is.", 1, {"D", "D", "C", "B", "A"}});
     game.features.push_back({"solo_style", "Sparring", "Style", "How your sparring partner plays.", 0, {"Their own", "Balanced", "Rushes in", "Waits", "Jumps in", "Throws", "Keeps away", "Surprise me"}});
 }
 

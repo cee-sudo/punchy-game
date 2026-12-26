@@ -978,7 +978,7 @@ std::vector<SoloMenu::Row> SoloMenu::Rows(Page page) const {
     const bool training = cps3recomp::TheGame().inTraining && cps3recomp::TheGame().inTraining();
     const bool sparring = cps3recomp::g_solo.sparringOn && cps3recomp::g_solo.sparringOn();
     const auto rank = [&] {
-        pick("RANK", "How good your opponent is: like real players of that rank. New: someone just starting.", "solo_rank", {{"NEW", 0}, {"D", 1}, {"C", 2}, {"B", 3}, {"A", 4}});
+        pick("RANK", "How good your opponent is: like real players of that rank. D is the easiest.", "solo_rank", {{"D", 1}, {"C", 2}, {"B", 3}, {"A", 4}});
     };
     const auto style = [&] {
         static constexpr const char *kStyles[] = {
@@ -1890,7 +1890,7 @@ static const bool g_selectReady = [] {
         }
         const Paper p = {pixels, width, height};
         for (int n = pixels ? 1 : -1; n >= 0; n--) { // (the player in front)
-            Portrait(p, view.side[n].key, n == 1, 9, Colour(n ? "blue_middle" : "lamp"));
+            Portrait(p, view.side[n].key, n == 1, n ? 9 : -9, Colour(n ? "blue_middle" : "lamp")); // (each one's shadow away from the other: user)
             Portrait(p, view.side[n].key, n == 1, 0);
         }
         return true;

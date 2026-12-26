@@ -12,7 +12,7 @@ class Update {
     const string Page = "https://github.com/cee-sudo/punchy-game";
     readonly UpdateManager from;
     readonly UpdateInfo what;
-    public string Version { get { return what.TargetFullRelease.Version.ToString(); } }
+    public string Version { get { string v = what.TargetFullRelease.Version.ToString(); return v.EndsWith(".0") ? v.Substring(0, v.Length - 2) : v; } }
     Update(UpdateManager from, UpdateInfo what) { this.from = from; this.what = what; }
 
     static IUpdateSource Source() {
