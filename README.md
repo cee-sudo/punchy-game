@@ -38,7 +38,7 @@ Moves, damage and timing are left alone, so what you learn here carries over. Ev
 
 <br clear="all">
 
-<img src="pictures/select.webp" align="left" width="56%" alt="Choosing Necro at character select">
+<img src="pictures/select.webp" align="left" width="56%" alt="Choosing Akuma as the opponent">
 
 <br>
 
