@@ -187,18 +187,16 @@ class Launcher {
         Get<Button>("Shut").Click += (s, e) => Leave();
         Get<Button>("Small").Click += (s, e) => window.WindowState = WindowState.Minimized;
         Get<Button>("SoloPlay").Click += (s, e) => Play();
-        Get<Button>("Choose").Click += (s, e) => ChooseFile();
         Get<Button>("Update").Click += (s, e) => TakeUpdate();
         Get<Button>("GitHub").Click += (s, e) => { var page = ((Button)s).Tag as string; if (page != null && page.StartsWith("https://")) Process.Start(page); };
         Get<Button>("SaidDo").Click += (s, e) => { Hush(); if (asked != null) asked(); };
         Get<Button>("SaidNo").Click += (s, e) => Hush();
         window.PreviewKeyDown += Key;
-        window.Activated += (s, e) => { ReadNews(); Fill(); }; // (an update put in place, or a setting changed in the game, meanwhile)
+        window.Activated += (s, e) => ReadNews(); // (an update put in place meanwhile)
         window.SourceInitialized += (s, e) => Corners();
         // (once the first picture is up and nothing is left to load, so that nothing that moves has to skip)
-        foreach (string name in new[] { "Logo", "SoloPlay", "News", "Foot" }) Get<FrameworkElement>(name).Opacity = 0;
+        foreach (string name in new[] { "Logo", "SoloPlay", "News" }) Get<FrameworkElement>(name).Opacity = 0;
         window.ContentRendered += (s, e) => window.Dispatcher.BeginInvoke(new Action(ComeIn), DispatcherPriority.ApplicationIdle);
-        Fill();
         Pads();
         still = shot != null;
         LookForUpdate(shot != null && shot.Length > 2 && shot[2].StartsWith("update"));
@@ -268,11 +266,6 @@ class Launcher {
             list.Children.Add(row);
         }
     }
-    void Fill() {
-        string file = game.File;
-        Get<TextBlock>("File").Text = file == null ? "No game file yet" : "Game file: " + IOPath.GetFileName(file);
-        Get<Button>("Choose").Content = file == null ? "Choose" : "Change";
-    }
 
     // ---- What moves ----
     // The window opens: the logo fades in, while the button and the words come in
@@ -287,7 +280,6 @@ class Launcher {
         hang.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0, -7, TimeSpan.FromSeconds(3.2)) { BeginTime = TimeSpan.FromSeconds(1.4), AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut } });
         Arrive(Get<Button>("SoloPlay"), 0, 60, 0.45);
         Arrive(Get<StackPanel>("News"), 90, 0, 0.55);
-        Arrive(Get<Grid>("Foot"), 0, 84, 0.4);
     }
     static void Arrive(FrameworkElement what, double x, double y, double after) {
         var move = new TranslateTransform(x, y);
@@ -387,7 +379,6 @@ class Launcher {
             running = null;
             button.Content = "PLAY";
             button.IsEnabled = true;
-            Fill();
             window.WindowState = WindowState.Normal;
             window.Activate();
             if (code != 0 && (DateTime.Now - from).TotalSeconds < 20)
@@ -428,7 +419,7 @@ class Launcher {
         var box = new Microsoft.Win32.OpenFileDialog { Title = "Choose sfiii3nr1.zip", Filter = "The arcade game (zip)|*.zip" };
         string now = game.File;
         if (now != null) box.InitialDirectory = IOPath.GetDirectoryName(now);
-        if (box.ShowDialog(window) == true) { game.File = box.FileName; Fill(); }
+        if (box.ShowDialog(window) == true) { game.File = box.FileName; }
     }
     void Say(string title, string words, string act, Action what) {
         Get<TextBlock>("SaidTitle").Text = title.ToUpperInvariant();
