@@ -2855,7 +2855,8 @@ void StagesBeforeFrame(Machine &machine) {
     machine.stageSound = music;
     int silenced = 0;
     for (int v = 0; v < 16; v++) {
-        const bool musicElsewhere = music || machine.soundtrack.Playing();
+        static const bool noSong = getenv("SOLO_NO_SONG") != nullptr; // (filming: the effects and voices alone)
+        const bool musicElsewhere = noSong || music || machine.soundtrack.Playing();
         // (the stage viewer: only music heard, the unseen fight's voices and effects left out)
         machine.board.silenced[v] = (musicElsewhere && MusicVoice(v)) || (g_onlyMusic && (musicElsewhere || !MusicVoice(v)));
         silenced += machine.board.silenced[v];

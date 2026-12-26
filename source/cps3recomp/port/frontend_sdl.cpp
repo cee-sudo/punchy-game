@@ -1080,6 +1080,13 @@ int RunWindowed(Port &port) {
     };
     // solo: a sound of the menus
     auto playBlip = [&](SoloMenu::Blip blip) {
+        if (static const char *to = getenv("SOLO_BLIPS"); to && blip != SoloMenu::Blip::None) { // (filming: the sound itself, to PREFIX<which>.raw)
+            const std::vector<int16_t> sound = SoloMenu::Sound(blip, port.machine->board.Samples(), port.machine->board.SamplesSize());
+            if (FILE *f = fopen((to + std::to_string(static_cast<int>(blip)) + ".raw").c_str(), "wb")) {
+                fwrite(sound.data(), sizeof(int16_t), sound.size(), f);
+                fclose(f);
+            }
+        }
         if (!audio || blip == SoloMenu::Blip::None) {
             return;
         }
@@ -1926,7 +1933,25 @@ int RunWindowed(Port &port) {
         }
         if (port.menu.solo.IsOpen()) { // solo: its menus' time goes on (the fades, the title's blink), and what they ask for is done
             port.menu.solo.fullScreen = IsFullScreen(window);
-            const SoloMenu::Do what = buttonSetup.IsOpen() ? SoloMenu::Do::None : port.menu.solo.Step(SDL_GetTicks());
+            // (filming, SOLO_FILM=TICK:u|d|l|r|a|b,...: the menus by a clock of 60 pictures a second, however long each takes, pressed at those ticks)
+            static const char *const film = getenv("SOLO_FILM");
+            static uint64_t filmed = 0;
+            if (film) {
+                filmed++;
+                for (const char *at = film; at && *at; at = strchr(at, ',') ? strchr(at, ',') + 1 : nullptr) {
+                    if (const char *const colon = strchr(at, ':'); colon && strtoull(at, nullptr, 10) == filmed) {
+                        const char key = colon[1];
+                        port.menu.solo.Press(key == 'u'   ? recomp::kMenuUp
+                                             : key == 'd' ? recomp::kMenuDown
+                                             : key == 'l' ? recomp::kMenuLeft
+                                             : key == 'r' ? recomp::kMenuRight
+                                             : key == 'a' ? recomp::kMenuConfirm
+                                                          : recomp::kMenuBack);
+                    }
+                }
+                menuDirty = true;
+            }
+            const SoloMenu::Do what = buttonSetup.IsOpen() ? SoloMenu::Do::None : port.menu.solo.Step(film ? 1000 + filmed * 1000 / 60 : SDL_GetTicks());
             menuDirty = port.menu.solo.Dirty() || menuDirty;
             const SoloMenu::Blip blip = port.menu.solo.TakeBlip();
             if (what == SoloMenu::Do::Buttons) {
@@ -2200,7 +2225,8 @@ int RunWindowed(Port &port) {
         // shot of this frame is of the game)
         const char *shotWanted = getenv("CPS3RECOMP_WINDOW_SHOT");
         const char *shotEvery = shotWanted ? std::strrchr(shotWanted, ':') : nullptr;
-        const bool shotNow = shotWanted && port.frame % std::max<uint64_t>(1, shotEvery ? strtoull(shotEvery + 1, nullptr, 10) : 60) == 0;
+        static const char *shotFrom = getenv("SOLO_SHOT_FROM"); // (filming: none before this frame)
+        const bool shotNow = shotWanted && (!shotFrom || port.frame >= strtoull(shotFrom, nullptr, 10)) && port.frame % std::max<uint64_t>(1, shotEvery ? strtoull(shotEvery + 1, nullptr, 10) : 60) == 0;
         const int jumping = port.menu.IsOpen() || shotNow ? 0 : port.Jumping();
         if (jumping == 2 || (FastForward() && !port.menu.IsOpen() && !shotNow)) {
             const int h = menuWantHeight ? menuWantHeight : 3 * Video::kHeight;
@@ -2236,7 +2262,7 @@ int RunWindowed(Port &port) {
         // (the checks, CPS3RECOMP_WINDOW_SHOT=PREFIX:EVERY: every so many frames what the window was shown, read back, to
         // PREFIX<frame>.png: games/sfiii3/checkwide.sh)
         static const char *windowShot = getenv("CPS3RECOMP_WINDOW_SHOT");
-        if (windowShot && ran) {
+        if (windowShot && ran && (!shotFrom || port.frame >= strtoull(shotFrom, nullptr, 10))) {
             const std::string spec = windowShot;
             const size_t colon = spec.rfind(':');
             const uint64_t every = colon == std::string::npos ? 60 : std::max<uint64_t>(1, strtoull(spec.c_str() + colon + 1, nullptr, 10));

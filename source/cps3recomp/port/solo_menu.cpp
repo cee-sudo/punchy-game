@@ -25,6 +25,11 @@
 #include "solo_moves.inc"
 
 namespace port {
+// (the checks: menus photographed at rest; not when filmed, SOLO_FILM: frontend_sdl.cpp)
+static const char *StillShot() {
+    return getenv("SOLO_FILM") ? nullptr : getenv("CPS3RECOMP_WINDOW_SHOT");
+}
+
 namespace {
 #include "solo_letters.inc"
 #if __has_include("solo_logo_own.inc")
@@ -926,7 +931,7 @@ void SoloMenu::Open(Page page) {
 }
 double SoloMenu::Age(uint64_t since) const {
     // (the checks' pictures: everything come to rest, or as it is SOLO_ANIM_AT milliseconds after it began)
-    static const double still = !getenv("CPS3RECOMP_WINDOW_SHOT") ? -1 : getenv("SOLO_ANIM_AT") ? atof(getenv("SOLO_ANIM_AT")) : 100000;
+    static const double still = !StillShot() ? -1 : getenv("SOLO_ANIM_AT") ? atof(getenv("SOLO_ANIM_AT")) : 100000;
     static const double intro = getenv("SOLO_INTRO_AT") ? atof(getenv("SOLO_INTRO_AT")) : still;
     return still >= 0 ? (since == m_introAt ? intro : still) : static_cast<double>(m_now - since);
 }
@@ -1256,7 +1261,7 @@ SoloMenu::Do SoloMenu::Step(uint64_t milliseconds) {
         m_lookAt = m_now;
         LoadLook();
     }
-    static const bool still = getenv("CPS3RECOMP_WINDOW_SHOT") != nullptr; // (the checks' pictures: one for each change, not for the drift)
+    static const bool still = StillShot() != nullptr; // (the checks' pictures: one for each change, not for the drift)
     if (const int drift = still ? 0 : static_cast<int>(m_now / kDrift); drift != m_drift) {
         m_drift = drift;
         m_dirty = m_dirty || OnTitle();
@@ -1293,7 +1298,7 @@ void SoloMenu::DrawAfter(uint32_t *pixels, int width, int height) const {
     const Paper p = {pixels, width, height};
     const Place place = m_stack.back();
     const std::vector<Row> rows = Rows(place.page);
-    const bool again = place.page == Page::Again, cool = !m_won, shot = getenv("CPS3RECOMP_WINDOW_SHOT") != nullptr;
+    const bool again = place.page == Page::Again, cool = !m_won, shot = StillShot() != nullptr;
     const uint32_t white = Colour("white"), grey = Colour("grey"), dark = Colour("dark"), gold = Colour("gold"), red = Colour("streak_middle"), deep = Colour("streak_low");
     const double age = Age(m_pageAt), clock = shot ? 5000 : static_cast<double>(m_now), open = Eased(age - 120, 280);
     Ground(p, m_drift, false, 1, cool, width * 3 / 4);
@@ -1378,7 +1383,7 @@ void SoloMenu::Draw(uint32_t *pixels, int width, int height) const {
     }
     if (OnTitle() && place.page == Page::Main) {
         const bool first = m_stack.size() == 1 && Age(m_introAt) < kIntro;
-        Scene(p, place.row, m_mine, m_drift, Eased(Age(m_introAt), 600), first ? Age(m_introAt) - 330 : 100000, getenv("CPS3RECOMP_WINDOW_SHOT") ? 5000 : static_cast<double>(m_now), m_pending != Do::None && m_fadeFrom && m_fade / 2 % 2 == 0);
+        Scene(p, place.row, m_mine, m_drift, Eased(Age(m_introAt), 600), first ? Age(m_introAt) - 330 : 100000, StillShot() ? 5000 : static_cast<double>(m_now), m_pending != Do::None && m_fadeFrom && m_fade / 2 % 2 == 0);
         if (const double fade = Eased(Age(m_movedAt), 240); fade < 1 && m_scene.size() == dots) { // (from one row's people to the next's)
             for (int y = 0; y < height; y++) {
                 for (int x = std::max(0, SideEdge(y)); x < width; x++) {
@@ -1386,7 +1391,7 @@ void SoloMenu::Draw(uint32_t *pixels, int width, int height) const {
                 }
             }
         }
-        Side(p, first ? static_cast<int>(std::lround(-p.w * 0.6 * (1 - Eased(Age(m_introAt), 380)))) : 0, getenv("CPS3RECOMP_WINDOW_SHOT") ? 200 : static_cast<double>(m_now));
+        Side(p, first ? static_cast<int>(std::lround(-p.w * 0.6 * (1 - Eased(Age(m_introAt), 380)))) : 0, StillShot() ? 200 : static_cast<double>(m_now));
     } else if (OnTitle()) {
         Ground(p, m_drift, true, Eased(Age(m_introAt), 600));
     } else {

@@ -22,7 +22,7 @@ Version 0.4<br><br>
 
 <br>
 
-### Made for one player
+### Made for single player
 
 **Arcade** is the original run against the computer. **Training** is where you spar with an opponent or practice alone with no clock. **Career** is coming: start as a beginner and work your way up.
 

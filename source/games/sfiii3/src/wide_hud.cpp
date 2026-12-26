@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdlib>
 #include <cstring>
 
 namespace cps3recomp {
@@ -145,6 +146,14 @@ const uint8_t *Shown(const uint8_t *ss) {
     }
     std::memcpy(g_from.bytes.data(), ss, g_from.bytes.size());
     constexpr uint16_t kBlank = 0x0020;
+    if (static const bool filming = getenv("SOLO_NO_PANEL") != nullptr; filming) { // (filming: the fight alone, no bars and no words)
+        for (int row = 0; row < 2 * kRows; row++) {
+            for (int column = 0; column < kColumns; column++) {
+                g_from.Set(row, column, kBlank);
+            }
+        }
+        return g_from.bytes.data();
+    }
     DropJoinText(g_from, kBlank);
     // After a match the arcade's small CONTINUE? and GAME OVER in the first row, which the banners say already
     for (int page = 0; Ram8(sfiii3::kMatchState) == 9 && page < 2; page++) {

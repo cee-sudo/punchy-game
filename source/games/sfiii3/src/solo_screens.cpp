@@ -883,7 +883,8 @@ const char *FighterKey(int number) {
 void SteerSelect(Machine &m) {
     static constexpr const char *kLast[2] = {"solo_last_me", "solo_last_them"};
     const bool off = g_solo.portraitDrawn != nullptr; // (the portraits are taken by the game's own cursor)
-    const bool here = !off && g_solo.selectScreen && g_solo.playing && g_solo.playing() && Ram8(sfiii3::kMatchState) == 0;
+    static const bool film = getenv("SOLO_STEER") != nullptr; // (filming, with --movie: our cursor also when the menus were not what started the game)
+    const bool here = !off && g_solo.selectScreen && (film || (g_solo.playing && g_solo.playing())) && Ram8(sfiii3::kMatchState) == 0;
     for (int p = 0; p < 2; p++) {
         Steer &s = g_steer[p];
         const int state = here ? Ram8(sfiii3::kSelectState[p]) : 0;

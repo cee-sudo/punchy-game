@@ -4484,6 +4484,26 @@ void Port::RunFrame() {
             }
         }
     }
+    // (filming, SOLO_CUTOUT=FIRST:PREFIX: from that frame on, the fighters and what flies about them as PREFIX<frame>.png, magenta where the
+    // stage is. Only pictures of what was drawn)
+    static const char *const cutout = getenv("SOLO_CUTOUT");
+    if (const char *const colon = cutout ? strchr(cutout, ':') : nullptr; colon && frame >= strtoull(cutout, nullptr, 10)) {
+        SceneExport::Scene cut;
+        if (SceneExport::Take(*machine, cut) && !cut.whole && !cut.parts.empty()) {
+            std::vector<uint32_t> only(cut.picture.size(), 0xFFFF00FFu);
+            for (const SceneExport::Layer &part : cut.parts) {
+                const bool wanted = part.name == "part-other" || part.name == "part-player1" || part.name == "part-player2";
+                for (size_t i = 0; wanted && !part.empty && i < only.size(); i++) {
+                    if (part.pixels[i] >> 24) {
+                        only[i] = cut.picture[i] | 0xFF000000u;
+                    }
+                }
+            }
+            char name[32];
+            snprintf(name, sizeof(name), "%06llu.png", static_cast<unsigned long long>(frame));
+            WritePng((std::string(colon + 1) + name).c_str(), only.data(), static_cast<uint32_t>(cut.width), static_cast<uint32_t>(cut.height));
+        }
+    }
     if (artScan && frame % 4 == 0) { // (--art-scan: art_scan.h gets the scene's layers back to front)
         SceneExport::Scene scene;
         if (SceneExport::Take(*machine, scene)) {

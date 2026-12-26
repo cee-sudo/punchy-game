@@ -339,8 +339,16 @@ class Launcher {
     // ---- Updates (Update.cs) ----
     Update update;
     bool updating, atOnce; // (atOnce: the checks' updatenow)
+    // (asked as it opens, and again every quarter of an hour while it stays open, until there is one)
     void LookForUpdate(bool asked) {
         if (still && !asked) return;
+        LookOnce();
+        string every = Environment.GetEnvironmentVariable("SOLO_UPDATE_EVERY"); // (the checks: seconds)
+        var again = new DispatcherTimer { Interval = every != null ? TimeSpan.FromSeconds(double.Parse(every)) : TimeSpan.FromMinutes(15) };
+        again.Tick += (s, e) => { if (update != null) again.Stop(); else LookOnce(); };
+        again.Start();
+    }
+    void LookOnce() {
         var look = new Thread(() => {
             var found = Update.Look();
             if (found != null) window.Dispatcher.BeginInvoke(new Action(() => {
