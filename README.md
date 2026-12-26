@@ -16,7 +16,7 @@ Version 0.3.9<br><br>
 <br>
 
 <a name="about"></a>
-<h2><img src="pictures/title-about.png" height="28" alt="About the game"></h2>
+<h2></h2>
 
 <img src="pictures/menu.webp" align="left" width="56%" alt="The main menu: Career, Arcade, Training and Options">
 
