@@ -6,6 +6,9 @@ THIRD STRIKE: SOLO EDITION
    If you play on Fightcade, it is found by itself.
 4. Press PLAY. The first start takes a little longer.
 
+When there is a new version, the launcher shows a button that downloads it.
+It asks GitHub when it opens, and sends nothing about you.
+
 The game itself is not included. You need your own copy.
 
 Windows may say it does not know this program. That is because it is new and

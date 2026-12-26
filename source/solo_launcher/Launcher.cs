@@ -2,7 +2,7 @@
 // The launcher of Third Strike: Solo Edition. Where the game's program is: games.ini. What it looks like and says is in the look folder
 // beside it (launcher.xaml, news.txt, logo.png), read as it starts, so most changes need no new program.
 // Built by tools/sf3.py with the C# compiler that is part of Windows (C# 5).
-// (the checks: Launcher.exe --shot FILE.png [solo|ask|play|playagain|speed|opening] [MILLISECONDS]: a picture of the
+// (the checks: Launcher.exe --shot FILE.png [solo|ask|play|playagain|speed|opening|update] [MILLISECONDS]: a picture of the
 // window, never on the screen; play: the game is started too, and stopped after the picture)
 using System;
 using System.Collections.Generic;
@@ -188,6 +188,7 @@ class Launcher {
         Get<Button>("Small").Click += (s, e) => window.WindowState = WindowState.Minimized;
         Get<Button>("SoloPlay").Click += (s, e) => Play();
         Get<Button>("Choose").Click += (s, e) => ChooseFile();
+        Get<Button>("Update").Click += (s, e) => TakeUpdate();
         Get<Button>("GitHub").Click += (s, e) => { var page = ((Button)s).Tag as string; if (page != null && page.StartsWith("https://")) Process.Start(page); };
         Get<Button>("SaidDo").Click += (s, e) => { Hush(); if (asked != null) asked(); };
         Get<Button>("SaidNo").Click += (s, e) => Hush();
@@ -199,6 +200,8 @@ class Launcher {
         window.ContentRendered += (s, e) => window.Dispatcher.BeginInvoke(new Action(ComeIn), DispatcherPriority.ApplicationIdle);
         Fill();
         Pads();
+        still = shot != null;
+        LookForUpdate(shot != null && shot.Length > 2 && shot[2].StartsWith("update"));
         if (shot != null) {
             still = true;
             window.WindowStartupLocation = WindowStartupLocation.Manual;
@@ -336,6 +339,31 @@ class Launcher {
             fade.KeyFrames.Add(new LinearDoubleKeyFrame(0, KeyTime.FromPercent(1)));
             one.BeginAnimation(UIElement.OpacityProperty, fade);
         }
+    }
+
+    // ---- Updates (Update.cs) ----
+    Update update;
+    // (only for the download: a build put together by hand has its game elsewhere)
+    void LookForUpdate(bool asked) {
+        if (still && !asked) return;
+        if (!game.Program.StartsWith(Here, StringComparison.OrdinalIgnoreCase)) return;
+        string mine = Get<TextBlock>("Version").Text.Replace("Version ", "");
+        var look = new Thread(() => {
+            var found = Update.Look(mine);
+            if (found != null) window.Dispatcher.BeginInvoke(new Action(() => {
+                update = found;
+                var button = Get<Button>("Update");
+                button.Content = "GET VERSION " + found.Version;
+                button.Visibility = Visibility.Visible;
+            }));
+        });
+        look.IsBackground = true;
+        look.Start();
+    }
+    void TakeUpdate() {
+        if (update == null) return;
+        Process.Start(update.Address); // (the browser: it only ever begins with this project's own page, Update.cs)
+        Say("Version " + update.Version, "Your browser is downloading it. When it's done, close this window, unzip the new folder and open Third Strike in it. Your settings and your game file are kept.", null, null);
     }
 
     // ---- What it does ----

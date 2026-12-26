@@ -50,8 +50,7 @@ std::map<std::string, int> g_look = {
     {"title_y", 14},       // a page's name
     {"rows_y", 48},        // the first row can begin here (pause and options); a short list stands lower
     {"row_step", 17},      // from a row to the next
-    {"main_rows_x", 58},   // the main menu's: the first one's left edge, each next one further left
-    {"main_rows_y", 97},
+    {"main_rows_y", 84},   // the main menu's: a straight column under the middle of the logo (user, 2026-12-26)
     {"main_row_step", 20},
     {"main_side", 242},    // its dark side: where the slanted edge meets the top of the picture
     {"main_help_y", 210},  // what the chosen row is
@@ -1413,13 +1412,14 @@ void SoloMenu::Draw(uint32_t *pixels, int width, int height) const {
         // them, the whole about the picture's middle
         const int valueWide = widestValue + 44, gap = 22, block = widest + gap + valueWide;
         const int nameX = middle - block / 2, valueX = nameX + widest + gap + valueWide / 2;
-        int y = Look(main ? "main_rows_y" : "rows_y");
+        int y = main ? std::max(Look("main_rows_y"), Look("logo_y") + kLogoHeight + 7) : Look("rows_y");
         if (main) {
             DrawLogo(p, Look("logo_x"), Look("logo_y"), Age(m_introAt));
         } else {
             Title(p, middle, place.page == Page::Confirm && m_asked == Do::Quit ? "CLOSE THE GAME?" : PageName(place.page), Eased(Age(m_pageAt) - 40, 260), m_drift);
             y += std::max(0, (Look("help_y") - 4 - y - count * step) / 2);
         }
+        const int under = std::min(Look("logo_x") + kLogoWidth / 2, 104); // (the main menu: the middle of its column; a wider logo leaves it clear of the edge)
         const int chosen = std::clamp(place.row, 0, std::max(0, count - 1));
         // The chosen row's words: light for a moment as they are come to and when they are chosen, a glint across them now and then
         const double since = Age(m_movedAt) - kGlintFirst, cycle = since >= 0 ? std::fmod(since, kGlintEvery) / kGlint : -1;
@@ -1430,15 +1430,15 @@ void SoloMenu::Draw(uint32_t *pixels, int width, int height) const {
             const auto stroke = [&](int row, double painted, double gone) {
                 const int at = y + row * step;
                 const int wide = WordWidth(rows[static_cast<size_t>(row)].label, face);
-                Streak(p, Look("main_rows_x") - static_cast<int>(std::floor(row * step * 12.0 / 25)) + 8 + wide / 2, wide * 5 / 4 + 60, at - 2, at + tall + 2, m_drift, painted, gone, way);
+                Streak(p, under, wide * 5 / 4 + 60, at - 2, at + tall + 2, m_drift, painted, gone, way);
             };
             if (const double gone = Age(m_movedAt) / kDry; from != chosen && gone < 1) {
                 stroke(from, 1, gone);
             }
             stroke(chosen, m_stack.size() == 1 && Age(m_introAt) < kIntro ? Eased(Age(m_introAt) - 620, 300) : from != chosen ? Eased(Age(m_movedAt), kPaint) : 1, 0);
         }
-        const auto mainX = [&](int row) { // (the main menu's rows lean with the edge beside them)
-            return Look("main_rows_x") - static_cast<int>(std::floor(row * step * 12.0 / 25));
+        const auto mainX = [&](int row) {
+            return under - WordWidth(rows[static_cast<size_t>(row)].label, face) / 2;
         };
         const double changed = Eased(Age(m_changedAt), kChange);
         for (int i = 0; i < count; i++, y += step) {
@@ -1449,9 +1449,8 @@ void SoloMenu::Draw(uint32_t *pixels, int width, int height) const {
             const int come = main && Age(m_introAt) < kIntro ? static_cast<int>(std::lround(width * 0.75 * (1 - Eased(Age(m_introAt) - 480 - i * 70, 260))))
                                                              : static_cast<int>(std::lround((m_pageBack ? -18 : 18) * (1 - Eased(Age(m_pageAt) - i * kNext, kCome))));
             if (main) {
-                const int out = on ? static_cast<int>(std::lround(8 * (m_movedFrom != chosen ? Eased(Age(m_movedAt), 130) : 1))) : 0;
                 if (on) {
-                    Gold(p, mainX(i) - come + out, y, row.label, face, glint, lit);
+                    Gold(p, mainX(i) - come, y, row.label, face, glint, lit);
                 } else {
                     Word(p, mainX(i) - come, y, row.label, Darker(grey, 150), face);
                 }

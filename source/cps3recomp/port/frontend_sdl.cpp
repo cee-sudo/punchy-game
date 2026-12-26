@@ -1618,7 +1618,7 @@ int RunWindowed(Port &port) {
             }
             menuNow |= touch.Menu();
             unsigned menuPressed = soloInput ? soloPresses.Step(menuNow, SDL_GetTicks()) : menuRepeat.Step(menuNow);
-            if (both || buttonSetup.IsOpen()) {
+            if (both || buttonSetup.IsOpen() || chooseBack) { // (chooseBack: the press that left character select is not one in the menu it opened)
                 menuPressed = 0;
             }
             if (port.menu.IsOpen()) {
