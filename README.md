@@ -64,18 +64,10 @@ Every fighter tells you how hard they are and how they win. Every super art tell
 
 1. **[Download Launcher.zip](https://github.com/cee-sudo/punchy-game/releases/latest/download/Launcher.zip)** and unzip it anywhere.
 2. Open **Third Strike.exe**.
-3. Choose your own game file, `sfiii3nr1.zip`. If you play on Fightcade, it's found by itself.
+3. Choose your own copy of the game (not included): *Street Fighter III 3rd Strike: Fight for the Future* (**Japan 990512, NO CD**), as `sfiii3nr1.zip`. If you play on Fightcade, it's found by itself.
 4. Press **PLAY**.
 
 Windows may say it doesn't know the program. That's because it's new and not signed. When there's a new version, the launcher shows a button to download it. To know that, it asks GitHub when it opens, and it sends nothing about you.
-
-<br>
-
-<h2><img src="pictures/title-2.png" height="28" alt="What you need"></h2>
-
-- **A PC** with Windows 10 or 11, 64-bit
-- **A controller**, an arcade stick or a keyboard
-- **Your own copy of the game** (not included), as `sfiii3nr1.zip`: *Street Fighter III 3rd Strike: Fight for the Future* (**Japan 990512, NO CD**)
 
 <br>
 
