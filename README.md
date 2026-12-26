@@ -10,7 +10,7 @@
 
 **[Download the launcher](https://github.com/cee-sudo/punchy-game/releases/latest/download/Launcher.zip)**<br>
 Version 0.3.9<br><br>
-[What's in it](#about) &nbsp;·&nbsp; [Build it yourself](#build-it-yourself) &nbsp;·&nbsp; [YouTube](https://www.youtube.com/@3SDEV)
+[What's in it](#about) &nbsp;·&nbsp; [How to install](#download) &nbsp;·&nbsp; [Build it yourself](#build-it-yourself) &nbsp;·&nbsp; [YouTube](https://www.youtube.com/@3SDEV)
 
 </div>
 
@@ -58,6 +58,18 @@ Moves, damage and timing are left alone, so what you learn here carries over. Ev
 Every fighter tells you how hard they are and how they win. Every super art tells you if it's a good first choice.
 
 <br clear="all">
+
+<a name="download"></a>
+<h2><img src="pictures/title-1.png" height="28" alt="Download"></h2>
+
+1. **[Download Launcher.zip](https://github.com/cee-sudo/punchy-game/releases/latest/download/Launcher.zip)** and unzip it anywhere.
+2. Open **Third Strike.exe**.
+3. Choose your own game file, `sfiii3nr1.zip`. If you play on Fightcade, it's found by itself.
+4. Press **PLAY**.
+
+Windows may say it doesn't know the program. That's because it's new and not signed. When there's a new version, the launcher shows a button to download it. To know that, it asks GitHub when it opens, and it sends nothing about you.
+
+<br>
 
 <h2><img src="pictures/title-2.png" height="28" alt="What you need"></h2>
 
