@@ -52,7 +52,7 @@ std::map<std::string, int> g_look = {
     {"row_step", 17},      // from a row to the next
     {"main_rows_y", 84},   // the main menu's: a straight column under the middle of the logo (user, 2026-12-26)
     {"main_row_step", 20},
-    {"main_side", 242},    // its dark side: where the slanted edge meets the top of the picture
+    {"main_side", 280},    // its dark side: where the slanted edge meets the top of the picture
     {"main_help_y", 210},  // what the chosen row is
     {"logo_x", 18},
     {"help_y", 190},       // the line that says what the chosen row does
@@ -713,10 +713,10 @@ void Sparks(const Paper &p, double clock, int count, bool cool, int strength) {
 constexpr int kMainFaces[] = {0, 1, 2, -1};
 void Scene(const Paper &p, int row, const std::string (&mine)[3], int drift, double risen, double age, double clock, bool lit) {
     const int face = row >= 0 && row < static_cast<int>(std::size(kMainFaces)) ? kMainFaces[row] : -1;
-    const bool cool = face == 1, quiet = face < 0;
+    const bool quiet = face < 0; // (red for every row: user, 2026-12-26)
     const int shown = static_cast<int>(255 * Eased(age, 420));
-    Ground(p, drift, quiet, risen, cool, p.w * 2 / 3);
-    const uint32_t red = Colour("lamp"), blue = Colour("blue_middle"), white = 0xFFFFFFFFu;
+    Ground(p, drift, quiet, risen, false, p.w * 2 / 3);
+    const uint32_t red = Colour("lamp"), white = 0xFFFFFFFFu;
     const auto stand = [&](const std::string &key, bool right, int by, uint32_t behind) {
         Portrait(p, key, right, by - 9, behind, shown); // (its shape again, to the left)
         Portrait(p, key, right, by, 0, shown);
@@ -725,9 +725,9 @@ void Scene(const Paper &p, int row, const std::string (&mine)[3], int drift, dou
         }
     };
     if (!quiet) {
-        stand(mine[face], true, 12, cool ? blue : red);
+        stand(mine[face], true, 12, red);
     }
-    Sparks(p, clock, 60, cool, quiet ? 110 : 255);
+    Sparks(p, clock, 60, false, quiet ? 110 : 255);
     // (darker towards the foot)
     for (int y = 180; y < p.h; y++) {
         p.Fill(0, y, p.w, y + 1, Colour("dark"), std::min(150, (y - 179) * 7));
@@ -1714,7 +1714,7 @@ void SelectWords(const cps3recomp::SoloSelect &view, uint32_t *pixels, int width
     }
 }
 // All of character select but the versus screen: whoever is chosen from stands large on one side, the player on the left in red, a partner
-// or an opponent on the right in blue; on the other side, over a dark leaning panel, the grid of fighters and then the super arts
+// or an opponent on the right in blue, all of it the other way round (user, 2026-12-26); on the other side, over a dark leaning panel, the grid of fighters and then the super arts
 bool SelectScreen(const cps3recomp::SoloSelect &view, uint32_t *pixels, int width, int height) {
     using cps3recomp::kSoloColumns, cps3recomp::kSoloRows, cps3recomp::kSoloGrid;
     if (Portraits().empty()) {
@@ -1760,12 +1760,12 @@ bool SelectScreen(const cps3recomp::SoloSelect &view, uint32_t *pixels, int widt
     }
 
     // The panel
-    const double wider = arts ? 26 * Eased(artAge, 200) : 0;
+    const double wider = arts ? (cool ? 64 : 26) * Eased(artAge, 200) : 0; // (64: just clear of the cards)
     constexpr int kTop = 32, kStep = 41, kWide = 45, kTall = 37;
     const auto lean = [](int y) { return static_cast<int>(std::floor((kTop - y) * kBandLean)); };
     const int away = static_cast<int>(std::lround((1 - open) * width * 0.65)) * (cool ? -1 : 1);
-    const int rowsLeft = cool ? 12 + 3 * 20 : width - 12 - kSoloColumns * kWide; // (the first row's left end; each next one is further left)
-    const auto edge = [&](int y) { return (cool ? rowsLeft + kSoloColumns * kWide + 26 + static_cast<int>(wider * 2) : rowsLeft - 8 - static_cast<int>(wider)) + lean(y) + away; };
+    const int rowsLeft = cool ? 15 : width - 12 - kSoloColumns * kWide; // (the first row's left end; each next one is further from the picture's side)
+    const auto edge = [&](int y) { return (cool ? 20 + kSoloColumns * kWide + static_cast<int>(wider) - lean(y) : rowsLeft - 8 - static_cast<int>(wider) + lean(y)) + away; };
     const int foot = 203, glint = static_cast<int>(std::fmod(clock, 3600) * 0.45) - 30;
     for (int y = 0; y < foot; y++) {
         const int x = edge(y), way = cool ? 1 : -1;
@@ -1804,7 +1804,7 @@ bool SelectScreen(const cps3recomp::SoloSelect &view, uint32_t *pixels, int widt
     };
     const auto plate = [&](int x, int y, int wide, int tall, bool on, uint32_t round) {
         for (int line = 0; line < tall; line++) {
-            const int from = x + static_cast<int>((tall - 1 - line) * kBandLean), end = line == 0 || line == tall - 1;
+            const int from = x + static_cast<int>((cool ? line : tall - 1 - line) * kBandLean), end = line == 0 || line == tall - 1;
             p.Fill(from, y + line, from + wide, y + line + 1, end ? round : on ? line < tall / 5 ? light : line < tall * 3 / 5 ? middle : low : 0xFF120A1Cu);
             p.Fill(from, y + line, from + (on ? 2 : 1), y + line + 1, round);
             p.Fill(from + wide - (on ? 2 : 1), y + line, from + wide, y + line + 1, round);
@@ -1818,7 +1818,7 @@ bool SelectScreen(const cps3recomp::SoloSelect &view, uint32_t *pixels, int widt
             const std::string key = kSoloGrid[row][column];
             const bool on = side.state >= 2 && (side.random ? key.empty() : key == side.key), taken = cool && !key.empty() && key == view.side[0].key;
             const int late = static_cast<int>(std::lround((1 - Eased(since - 60 - (row + column) * 22, 200)) * width * 0.6)) * (cool ? -1 : 1);
-            const int x = rowsLeft - row * 20 + column * kWide + late, y = kTop + row * kStep;
+            const int x = rowsLeft + row * (cool ? 20 : -20) + column * kWide + late, y = kTop + row * kStep;
             const int up = on ? static_cast<int>(std::lround(3 * (1 - Eased(came, 120)))) : 0; // (it jumps as it is come to)
             plate(x - 8, y - up, kWide - 4, kTall, on, on ? rim : taken ? Colour("streak_light") : 0xFF3A2430u);
             if (key.empty()) {
@@ -1834,7 +1834,7 @@ bool SelectScreen(const cps3recomp::SoloSelect &view, uint32_t *pixels, int widt
             const bool on = i == side.art;
             const int tall = 47, y = kTop + i * 54, wide = 282;
             const int late = static_cast<int>(std::lround((1 - Eased(artAge - i * 50, 220)) * width * 0.7)) * (cool ? -1 : 1);
-            const int x = (cool ? 12 + (2 - i) * 26 : width - 14 - wide - 22 - i * 26) + late + (on ? cool ? 5 : -5 : 0);
+            const int x = (cool ? 14 + i * 26 : width - 14 - wide - 22 - i * 26) + late + (on ? cool ? 5 : -5 : 0);
             plate(x, y, wide, tall, on, on ? rim : 0xFF3A2430u);
             const std::string number(1, static_cast<char>('1' + i)), name = super.name ? super.name : "";
             if (on) {

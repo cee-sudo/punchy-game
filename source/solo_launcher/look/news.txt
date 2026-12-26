@@ -1,9 +1,5 @@
-0.3.10
-Main menu: the words stand right under the middle of the logo
-Going back from character select no longer asks to close the game
-Main menu: Career, Arcade, Training and Options in a straight column. Sparring is now inside Training. Press Back to close the game
+0.3.11
 Sparring opponents play much more like real people: they jump, throw, parry and attack you as you get up
-The first start makes the fighters' pictures from your own game file
-Sparring: choose how your opponent plays, from rushing in to keeping away
-Music now fades from one screen to the next
-Main menu: a cleaner logo, and Oro is out
+Choose how your sparring opponent plays, from rushing in to keeping away
+New main menu: Sparring and Practice are together in Training. Career is coming
+A new screen for choosing your opponent
