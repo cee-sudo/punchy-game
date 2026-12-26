@@ -8,7 +8,8 @@
 
 <p><img src="pictures/clip.webp" width="760" alt="The game in motion: four fights"></p>
 
-Version 0.4<br><br>
+Version 0.4<br>
+**Career mode coming soon!**<br><br>
 [What's in it](#about) &nbsp;·&nbsp; [How to install](#download) &nbsp;·&nbsp; [YouTube](https://www.youtube.com/@3SDEV)
 
 </div>
