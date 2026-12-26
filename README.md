@@ -9,8 +9,8 @@
 <p><img src="pictures/clip.webp" width="760" alt="The game in motion: four fights"></p>
 
 **[Download the launcher](https://github.com/cee-sudo/punchy-game/releases/latest/download/Launcher.zip)**<br>
-Version 0.3.9, still in development<br><br>
-[What's in it](#about) &nbsp;·&nbsp; [How to install](#download) &nbsp;·&nbsp; [Where it stands](#where-it-stands) &nbsp;·&nbsp; [YouTube](https://www.youtube.com/@3SDEV)
+Version 0.3.9<br><br>
+[What's in it](#about) &nbsp;·&nbsp; [Build it yourself](#build-it-yourself) &nbsp;·&nbsp; [YouTube](https://www.youtube.com/@3SDEV)
 
 </div>
 
@@ -59,18 +59,6 @@ Every fighter tells you how hard they are and how they win. Every super art tell
 
 <br clear="all">
 
-<a name="download"></a>
-<h2><img src="pictures/title-1.png" height="28" alt="Download"></h2>
-
-1. **[Download Launcher.zip](https://github.com/cee-sudo/punchy-game/releases/latest/download/Launcher.zip)** and unzip it anywhere.
-2. Open **Third Strike.exe**.
-3. Choose your own game file, `sfiii3nr1.zip`. If you play on Fightcade, it's found by itself.
-4. Press **PLAY**.
-
-Windows may say it doesn't know the program. That's because it's new and not signed. When there's a new version, the launcher shows a button to download it. To know that, it asks GitHub when it opens, and it sends nothing about you.
-
-<br>
-
 <h2><img src="pictures/title-2.png" height="28" alt="What you need"></h2>
 
 - **A PC** with Windows 10 or 11, 64-bit
@@ -79,14 +67,25 @@ Windows may say it doesn't know the program. That's because it's new and not sig
 
 <br>
 
-<a name="where-it-stands"></a>
-<h2><img src="pictures/title-3.png" height="28" alt="Where it stands"></h2>
+<a name="build-it-yourself"></a>
+<h2><img src="pictures/title-4.png" height="28" alt="Build it yourself"></h2>
 
-| | |
-|---|---|
-| **Ready** | Arcade, Sparring with five ranks and eight style choices, Practice, new menus and character select, help for every fighter, widescreen, arcade scanlines |
-| **Next** | Career, starting with Ryu and Ken |
-| **Known limits** | The strongest opponents parry less than real players do. It hasn't been tried on slower PCs yet |
+<details>
+<summary><b>For people who build programs themselves</b></summary>
+<br>
+
+Building takes CMake, Ninja, a C++20 compiler, Python 3, SDL 3 and zlib in [MSYS2](https://www.msys2.org/) (its MinGW 64-bit shell). [More in SF3comp's guide](https://github.com/tmcleroy/sf3comp/blob/main/docs/BUILDING.md).
+
+```sh
+cd source
+cmake -S . -B build/sfiii3 -G Ninja -DGAME=sfiii3
+ninja -C build/sfiii3 sfiii3.exe
+sh solo_launcher/build.sh
+```
+
+Nothing of the game is in this code or in the program it builds. The fights, pictures and sounds all come from your own game file as you play. The fighters' pictures in the menus are made from it too, the first time you press PLAY.
+
+</details>
 
 <br>
 
