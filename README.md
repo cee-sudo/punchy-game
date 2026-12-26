@@ -8,7 +8,7 @@
 
 <p><img src="pictures/clip.webp" width="760" alt="The game in motion: four fights"></p>
 
-**Version 0.3.8, in development. No download yet.**<br>
+**[Download version 0.3.8](https://github.com/cee-sudo/punchy-game/releases)** (still in development)<br>
 [Watch on YouTube](https://www.youtube.com/@3SDEV) &nbsp;·&nbsp; [What you need](#what-you-need) &nbsp;·&nbsp; [Build it yourself](#build-it-yourself)
 
 </div>
@@ -53,6 +53,8 @@ Moves, damage, timing and controls are left alone, so what you learn here carrie
 - **A PC** with Windows 10 or 11, 64-bit
 - **A controller**, an arcade stick or a keyboard
 - **Your own copy of the game** (not included), as `sfiii3nr1.zip`: *Street Fighter III 3rd Strike: Fight for the Future* (**Japan 990512, NO CD**)
+
+**To install it:** download the zip, unzip it anywhere, open `Third Strike.exe`, choose your game file and press PLAY. If you play on Fightcade, your game file is found by itself. Windows may say it doesn't know the program, because it is new and not signed.
 
 <br>
 
