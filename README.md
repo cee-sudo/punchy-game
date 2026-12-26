@@ -8,7 +8,7 @@
 
 <p><img src="pictures/clip.webp" width="760" alt="The game in motion: four fights"></p>
 
-**Version 0.3.6, in development. No download yet.**<br>
+**Version 0.3.7, in development. No download yet.**<br>
 [Watch on YouTube](https://www.youtube.com/@3SDEV) &nbsp;·&nbsp; [What you need](#what-you-need) &nbsp;·&nbsp; [Build it yourself](#build-it-yourself)
 
 </div>

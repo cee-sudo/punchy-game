@@ -135,7 +135,7 @@ private:
     std::string m_winner, m_result; // (the match just over: who won, and the score in words)
     bool m_won = false;
     void DrawAfter(uint32_t *pixels, int width, int height) const;
-    std::string m_mine[3]; // (whose portraits are in the main menu: Arcade's, Sparring's, Training's)
+    std::string m_mine[4]; // (whose portraits are in the main menu, by kMainFaces: Sparring's, Training's, Arcade's, Career's)
     int m_moves = 0; // (the character whose moves are shown)
     bool m_dirty = false;
     Blip m_blip = Blip::None;

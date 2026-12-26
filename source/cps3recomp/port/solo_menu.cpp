@@ -694,8 +694,11 @@ void Sparks(const Paper &p, double clock, int count, bool cool, int strength) {
 }
 // The main menu's picture: the ground, and who stands on it for the row chosen (nobody for Options and Quit). `age`: milliseconds
 // since they began to show (as the menu opens; from row to row the whole picture fades: Draw); `clock`: the milliseconds the sparks go by
-void Scene(const Paper &p, int row, const std::string (&mine)[3], int drift, double risen, double age, double clock, bool lit) {
-    const bool cool = row == 2, quiet = row > 2;
+// (whose portrait each row of the main menu shows, -1 nobody: Sparring, Training, Options, Arcade, Career)
+constexpr int kMainFaces[] = {0, 1, -1, 2, 3};
+void Scene(const Paper &p, int row, const std::string (&mine)[4], int drift, double risen, double age, double clock, bool lit) {
+    const int face = row >= 0 && row < static_cast<int>(std::size(kMainFaces)) ? kMainFaces[row] : -1;
+    const bool cool = face == 1, quiet = face < 0;
     const int shown = static_cast<int>(255 * Eased(age, 420));
     Ground(p, drift, quiet, risen, cool, p.w * 2 / 3);
     const uint32_t red = Colour("lamp"), blue = Colour("blue_middle"), white = 0xFFFFFFFFu;
@@ -706,8 +709,8 @@ void Scene(const Paper &p, int row, const std::string (&mine)[3], int drift, dou
             Portrait(p, key, right, by, white, 120);
         }
     };
-    if (row >= 0 && !quiet) {
-        stand(mine[row], true, 12, cool ? blue : red);
+    if (!quiet) {
+        stand(mine[face], true, 12, cool ? blue : red);
     }
     Sparks(p, clock, 60, cool, quiet ? 110 : 255);
     // (darker towards the foot)
@@ -803,7 +806,7 @@ const char *PageName(SoloMenu::Page page) {
     case Page::Again: return "ONE MORE?";
     case Page::Continue: return "CONTINUE?";
     case Page::Moves: return "MOVE LIST";
-    case Page::Confirm: return "LEAVE THIS FIGHT?";
+    case Page::Confirm: return "LEAVE THIS FIGHT?"; // (closing the game: Draw)
     default: return "";
     }
 }
@@ -868,8 +871,8 @@ void SoloMenu::Open(Page page) {
             m_result = (m_won ? "You beat " + name + " " : name + " beat you ") + std::to_string(std::max(won, lost)) + "-" + std::to_string(std::min(won, lost));
         }
     }
-    if (const auto &all = Portraits(); m_mine[0].empty() && all.size() >= 3) { // (three others each time the program starts)
-        static const char *asked = getenv("SOLO_FACE"); // (the checks: this one, and the next two)
+    if (const auto &all = Portraits(); m_mine[0].empty() && all.size() > std::size(m_mine)) { // (four others each time the program starts)
+        static const char *asked = getenv("SOLO_FACE"); // (the checks: this one, and the next three)
         std::vector<std::string> may;
         size_t first = 0;
         for (const Portrayed &one : all) {
@@ -881,7 +884,7 @@ void SoloMenu::Open(Page page) {
         if (!asked) {
             std::shuffle(may.begin(), may.end(), std::mt19937(std::random_device{}()));
         }
-        for (size_t i = 0; i < 3; i++) {
+        for (size_t i = 0; i < std::size(m_mine); i++) {
             m_mine[i] = may[(first + i) % may.size()];
         }
     }
@@ -972,11 +975,12 @@ std::vector<SoloMenu::Row> SoloMenu::Rows(Page page) const {
         act("MAIN MENU", "End this run and go back to the main menu.", Do::Title);
         break;
     case Page::Main:
-        act("ARCADE", "Fight the computer, one opponent after another.", Do::Arcade);
+        // (from the longest word to the shortest: user, 2026-12-26. Another order: kMainFaces too)
         go("SPARRING", "A real match against an opponent that plays like a person.", Page::Sparring);
         act("TRAINING", "Practice with no clock. Pick your fighter, then a partner to practice on.", Do::Training);
         go("OPTIONS", "Difficulty, buttons, screen and sound.", Page::Options);
-        act("QUIT", "Close the game.", Do::Quit);
+        act("ARCADE", "Fight the computer, one opponent after another.", Do::Arcade);
+        act("CAREER", "Coming soon: start as a beginner and work your way up.", Do::None); // (nothing behind it yet)
         break;
     case Page::Pause:
         act("RESUME", "Back to the fight.", Do::Close);
@@ -1062,6 +1066,11 @@ std::vector<SoloMenu::Row> SoloMenu::Rows(Page page) const {
     }
     case Page::Moves: break;
     case Page::Confirm:
+        if (m_asked == Do::Quit) {
+            act("NO, STAY", "Back to the main menu.", Do::None);
+            act("YES, CLOSE", "See you next time.", Do::Quit);
+            break;
+        }
         act("NO, KEEP FIGHTING", "Back to the pause menu.", Do::None);
         act("YES, LEAVE", "This fight ends here.", m_asked);
         break;
@@ -1128,6 +1137,11 @@ void SoloMenu::Press(unsigned buttons) {
             Came(true);
         } else if (place.page == Page::Pause) {
             Start();
+        } else if (place.page == Page::Main) { // (the way out of the game: no row of its own)
+            m_blip = Blip::Choose;
+            m_asked = Do::Quit;
+            m_stack.push_back({Page::Confirm});
+            Came(false);
         }
         return;
     }
@@ -1399,7 +1413,7 @@ void SoloMenu::Draw(uint32_t *pixels, int width, int height) const {
         if (main) {
             DrawLogo(p, Look("logo_x"), Look("logo_y"), Age(m_introAt));
         } else {
-            Title(p, middle, PageName(place.page), Eased(Age(m_pageAt) - 40, 260), m_drift);
+            Title(p, middle, place.page == Page::Confirm && m_asked == Do::Quit ? "CLOSE THE GAME?" : PageName(place.page), Eased(Age(m_pageAt) - 40, 260), m_drift);
             y += std::max(0, (Look("help_y") - 4 - y - count * step) / 2);
         }
         const int chosen = std::clamp(place.row, 0, std::max(0, count - 1));
