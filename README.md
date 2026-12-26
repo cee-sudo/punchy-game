@@ -9,7 +9,7 @@
 <p><img src="pictures/clip.webp" width="760" alt="The game in motion: four fights"></p>
 
 Version 0.3.10<br><br>
-[What's in it](#about) &nbsp;·&nbsp; [How to install](#download) &nbsp;·&nbsp; [Build it yourself](#build-it-yourself) &nbsp;·&nbsp; [YouTube](https://www.youtube.com/@3SDEV)
+[What's in it](#about) &nbsp;·&nbsp; [How to install](#download) &nbsp;·&nbsp; [YouTube](https://www.youtube.com/@3SDEV)
 
 </div>
 
@@ -57,28 +57,6 @@ Every fighter tells you how hard they are and how they win. Every super art tell
 4. Press **PLAY**.
 
 Windows may say it doesn't know the program. That's because it's new and not signed. When there's a new version, a green arrow appears at the top of the launcher. Press it to download it. To know that, it asks GitHub when it opens, and it sends nothing about you.
-
-<br>
-
-<a name="build-it-yourself"></a>
-<h2><img src="pictures/title-4.png" height="28" alt="Build it yourself"></h2>
-
-<details>
-<summary><b>For people who build programs themselves</b></summary>
-<br>
-
-Building takes CMake, Ninja, a C++20 compiler, Python 3, SDL 3 and zlib in [MSYS2](https://www.msys2.org/) (its MinGW 64-bit shell). [More in SF3comp's guide](https://github.com/tmcleroy/sf3comp/blob/main/docs/BUILDING.md).
-
-```sh
-cd source
-cmake -S . -B build/sfiii3 -G Ninja -DGAME=sfiii3
-ninja -C build/sfiii3 sfiii3.exe
-sh solo_launcher/build.sh
-```
-
-Nothing of the game is in this code or in the program it builds. The fights, pictures and sounds all come from your own game file as you play. The fighters' pictures in the menus are made from it too, the first time you press PLAY.
-
-</details>
 
 <br>
 
