@@ -1,4 +1,5 @@
-0.3.9
+0.3.10
+Main menu: the words stand right under the middle of the logo
 Going back from character select no longer asks to close the game
 Main menu: Career, Arcade, Training and Options in a straight column. Sparring is now inside Training. Press Back to close the game
 Sparring opponents play much more like real people: they jump, throw, parry and attack you as you get up

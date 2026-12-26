@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Is there a newer version on the project's GitHub page? Nothing is sent but the question. The launcher then shows a button that opens the
+// Is there a newer version on the project's GitHub page? Nothing is sent but the question. The launcher then shows a green arrow that opens the
 // download in the browser. (One that fetches it and puts it in place by itself is written and works: branch self-update. Not shipped: Windows
 // Defender takes a program that does that and is not signed for a trojan, 2026-12-26. First sign it.)
 // (the checks: SOLO_UPDATE_TEST=http://127.0.0.1:PORT/... asks a server on this PC instead)

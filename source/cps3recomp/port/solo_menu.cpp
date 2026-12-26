@@ -231,10 +231,26 @@ int SmallWidth(const std::string &text) {
 void Small(const Paper &p, int x, int y, const std::string &text, uint32_t colour) {
     Word(p, x, y, text, colour, Face::Small);
 }
-// A word about a middle: the heavy faces lean, so half their lean goes to its left
+// Where a word starts to stand about a middle: by what is drawn of it, as the heavy faces lean out over their widths
+int StartAbout(int cx, const std::string &word, Face face) {
+    int x = 0, first = 1 << 16, last = -1;
+    for (const char c : word) {
+        if (const Letter *l = Find(c, face)) {
+            for (int ly = 0; ly < Tall(face); ly++) {
+                for (int lx = 0; l->lines[ly][lx]; lx++) {
+                    if (l->lines[ly][lx] > '1') {
+                        first = std::min(first, x + lx), last = std::max(last, x + lx);
+                    }
+                }
+            }
+            x += l->width + Gap(face);
+        }
+    }
+    return last < 0 ? cx : cx - (first + last + 1) / 2;
+}
+// A word about a middle
 void Middle(const Paper &p, int cx, int y, const std::string &word, uint32_t colour, Face face = Face::Bold) {
-    const int lean = face == Face::Large ? 2 : face == Face::Bold ? 1 : 0;
-    Word(p, cx - WordWidth(word, face) / 2 - lean, y, word, colour, face);
+    Word(p, face == Face::Small ? cx - WordWidth(word, face) / 2 : StartAbout(cx, word, face), y, word, colour, face);
 }
 // From 0 to 1, fast at first
 double Eased(double age, double time) {
@@ -335,7 +351,7 @@ void Gold(const Paper &p, int x, int y, const std::string &word, Face face, doub
     });
 }
 void MiddleGold(const Paper &p, int cx, int y, const std::string &word, Face face, double glint, bool lit, bool cool = false) {
-    Gold(p, cx - WordWidth(word, face) / 2 - (face == Face::Large ? 2 : 1), y, word, face, glint, lit, cool);
+    Gold(p, StartAbout(cx, word, face), y, word, face, glint, lit, cool);
 }
 // The streak behind the main menu's chosen row and the pages' names: a stroke of a dry brush, line by line, each its own
 // length, the ends thinning out in checks; the lengths breathe a little with `beat`. It is painted on in one swipe, `painted`
@@ -740,6 +756,20 @@ void Side(const Paper &p, int by, double clock) {
 }
 // `age`: since the menu opened (milliseconds). Its three words fly in one after another: the first from the left, the large
 // one from the right, the band from below
+int LogoMiddle() { // (of what is drawn of it, not of its picture)
+    static const int middle = [] {
+        int first = kLogoWidth, last = 0;
+        for (int y = 0; y < kLogoHeight; y++) {
+            for (int x = 0; x < kLogoWidth; x++) {
+                if (kLogo[y][x] != '.') {
+                    first = std::min(first, x), last = std::max(last, x);
+                }
+            }
+        }
+        return (first + last + 1) / 2;
+    }();
+    return middle;
+}
 #ifdef SOLO_OWN_LOGO
 // (the player's own logo is one piece: it comes at the screen from close up, lands with a flash and settles)
 void DrawLogo(const Paper &p, int x0, int y0, double age) {
@@ -1419,7 +1449,7 @@ void SoloMenu::Draw(uint32_t *pixels, int width, int height) const {
             Title(p, middle, place.page == Page::Confirm && m_asked == Do::Quit ? "CLOSE THE GAME?" : PageName(place.page), Eased(Age(m_pageAt) - 40, 260), m_drift);
             y += std::max(0, (Look("help_y") - 4 - y - count * step) / 2);
         }
-        const int under = std::min(Look("logo_x") + kLogoWidth / 2, 104); // (the main menu: the middle of its column; a wider logo leaves it clear of the edge)
+        const int under = std::min(Look("logo_x") + LogoMiddle(), 104); // (the main menu: the middle of its column; a wider logo leaves it clear of the edge)
         const int chosen = std::clamp(place.row, 0, std::max(0, count - 1));
         // The chosen row's words: light for a moment as they are come to and when they are chosen, a glint across them now and then
         const double since = Age(m_movedAt) - kGlintFirst, cycle = since >= 0 ? std::fmod(since, kGlintEvery) / kGlint : -1;
@@ -1438,7 +1468,7 @@ void SoloMenu::Draw(uint32_t *pixels, int width, int height) const {
             stroke(chosen, m_stack.size() == 1 && Age(m_introAt) < kIntro ? Eased(Age(m_introAt) - 620, 300) : from != chosen ? Eased(Age(m_movedAt), kPaint) : 1, 0);
         }
         const auto mainX = [&](int row) {
-            return under - WordWidth(rows[static_cast<size_t>(row)].label, face) / 2;
+            return StartAbout(under, rows[static_cast<size_t>(row)].label, face);
         };
         const double changed = Eased(Age(m_changedAt), kChange);
         for (int i = 0; i < count; i++, y += step) {

@@ -8,7 +8,7 @@
 
 <p><img src="pictures/clip.webp" width="760" alt="The game in motion: four fights"></p>
 
-Version 0.3.9<br><br>
+Version 0.3.10<br><br>
 [What's in it](#about) &nbsp;·&nbsp; [How to install](#download) &nbsp;·&nbsp; [Build it yourself](#build-it-yourself) &nbsp;·&nbsp; [YouTube](https://www.youtube.com/@3SDEV)
 
 </div>
@@ -28,17 +28,7 @@ Version 0.3.9<br><br>
 
 <br clear="all">
 
-<img src="pictures/sparring.webp" align="right" width="56%" alt="Choosing the opponent's rank and style">
-
-<br>
-
-### Opponents that play like people
-
-They're tuned against replays of 103 real players. They make mistakes, learn your habits and have their own styles. Pick one of five ranks: **New** plays like a first-timer, then **D**, **C**, **B** and **A**, the hardest.
-
-<br clear="all">
-
-<img src="pictures/fight.webp" align="left" width="56%" alt="Makoto kicks Hugo">
+<img src="pictures/fight.webp" align="right" width="56%" alt="Makoto kicks Hugo">
 
 <br>
 
@@ -48,7 +38,7 @@ Moves, damage and timing are left alone, so what you learn here carries over. Ev
 
 <br clear="all">
 
-<img src="pictures/select.webp" align="right" width="56%" alt="Choosing Necro at character select">
+<img src="pictures/select.webp" align="left" width="56%" alt="Choosing Necro at character select">
 
 <br>
 
@@ -66,7 +56,7 @@ Every fighter tells you how hard they are and how they win. Every super art tell
 3. Choose your own copy of the game (not included): *Street Fighter III 3rd Strike: Fight for the Future* (**Japan 990512, NO CD**), as `sfiii3nr1.zip`. If you play on Fightcade, it's found by itself.
 4. Press **PLAY**.
 
-Windows may say it doesn't know the program. That's because it's new and not signed. When there's a new version, the launcher shows a button to download it. To know that, it asks GitHub when it opens, and it sends nothing about you.
+Windows may say it doesn't know the program. That's because it's new and not signed. When there's a new version, a green arrow appears at the top of the launcher. Press it to download it. To know that, it asks GitHub when it opens, and it sends nothing about you.
 
 <br>
 

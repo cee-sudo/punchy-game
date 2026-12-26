@@ -353,7 +353,7 @@ class Launcher {
             if (found != null) window.Dispatcher.BeginInvoke(new Action(() => {
                 update = found;
                 var button = Get<Button>("Update");
-                button.Content = "GET VERSION " + found.Version;
+                button.ToolTip = "Version " + found.Version + " is ready. Press to download it";
                 button.Visibility = Visibility.Visible;
             }));
         });
