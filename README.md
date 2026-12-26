@@ -8,7 +8,6 @@
 
 <p><img src="pictures/clip.webp" width="760" alt="The game in motion: four fights"></p>
 
-**[Download the launcher](https://github.com/cee-sudo/punchy-game/releases/latest/download/Launcher.zip)**<br>
 Version 0.3.9<br><br>
 [What's in it](#about) &nbsp;·&nbsp; [How to install](#download) &nbsp;·&nbsp; [Build it yourself](#build-it-yourself) &nbsp;·&nbsp; [YouTube](https://www.youtube.com/@3SDEV)
 
