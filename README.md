@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="pictures/logo.png" width="480" alt="Third Strike: Solo Edition">
+<picture><source media="(prefers-color-scheme: light)" srcset="pictures/logo-light.png"><img src="pictures/logo.png" width="620" alt="Third Strike: Solo Edition"></picture>
 
 ### The arcade classic, made for playing alone
 
@@ -9,48 +9,15 @@
 <p><img src="pictures/clip.webp" width="760" alt="The game in motion: four fights"></p>
 
 Version 0.4<br>
-**Career mode coming soon!**<br><br>
-[What's in it](#about) &nbsp;·&nbsp; [How to install](#download) &nbsp;·&nbsp; [YouTube](https://www.youtube.com/@3SDEV)
+**World Tour is in progress!**<br><br>
+[How to install](#download) &nbsp;·&nbsp; [YouTube](https://www.youtube.com/@3SDEV)
 
 </div>
 
 <br>
 
-<a name="about"></a>
-<h2></h2>
-
-<img src="pictures/menu.webp" align="left" width="56%" alt="The main menu: Career, Arcade, Training and Options">
-
-<br>
-
-### Made for single player
-
-**Arcade** is the original run against the computer. **Training** is where you spar with an opponent or practice alone with no clock. **Career** is coming: start as a beginner and work your way up.
-
-<br clear="all">
-
-<img src="pictures/fight.webp" align="right" width="56%" alt="Makoto kicks Hugo">
-
-<br>
-
-### The real arcade fights
-
-Moves, damage and timing are left alone, so what you learn here carries over. Every version is checked frame by frame against the SF3comp release it's built on.
-
-<br clear="all">
-
-<img src="pictures/select.webp" align="left" width="56%" alt="Choosing Akuma as the opponent">
-
-<br>
-
-### Help before the fight
-
-Every fighter tells you how hard they are and how they win. Every super art tells you if it's a good first choice.
-
-<br clear="all">
-
 <a name="download"></a>
-<h2><img src="pictures/title-1.png" height="28" alt="Download"></h2>
+<h2><picture><source media="(prefers-color-scheme: light)" srcset="pictures/title-1-light.png"><img src="pictures/title-1.png" height="28" alt="Download"></picture></h2>
 
 1. **[Download Launcher.zip](https://github.com/cee-sudo/punchy-game/releases/latest/download/Launcher.zip)** and unzip it anywhere.
 2. Open **Third Strike.exe**.
@@ -61,7 +28,7 @@ Windows may say it doesn't know the program. That's because it's new and not sig
 
 <br>
 
-<h2><img src="pictures/title-5.png" height="28" alt="Credits"></h2>
+<h2><picture><source media="(prefers-color-scheme: light)" srcset="pictures/title-5-light.png"><img src="pictures/title-5.png" height="28" alt="Credits"></picture></h2>
 
 <details>
 <summary><b>Everyone whose work is in this</b></summary>
@@ -81,7 +48,7 @@ Windows may say it doesn't know the program. That's because it's new and not sig
 
 <br>
 
-<h2><img src="pictures/title-6.png" height="28" alt="Legal"></h2>
+<h2><picture><source media="(prefers-color-scheme: light)" srcset="pictures/title-6-light.png"><img src="pictures/title-6.png" height="28" alt="Legal"></picture></h2>
 
 <details>
 <summary><b>An unofficial fan project, not connected to Capcom and not monetized in any way</b></summary>
