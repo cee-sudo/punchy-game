@@ -1050,8 +1050,9 @@ int RunWindowed(Port &port) {
         return true;
     };
     // solo: the buttons' page (SoloMenu::Asking): the next button or key pressed is the attack's; one that had it before gets the attack's old one, so
-    // that every attack always has one. The directions and Start keep theirs. Start, Back or Esc leaves it as it was
-    static constexpr const char *kAttacks[] = {"lp", "mp", "hp", "lk", "mk", "hk"};
+    // that every attack always has one. Start keeps its own. Start, Back or Esc leaves it as it was. The directions likewise (from 6 on; a player asked for
+    // it, 2026-12-29), and only when one of them is asked for: a direction pressed for an attack is not taken
+    static constexpr const char *kAttacks[] = {"lp", "mp", "hp", "lk", "mk", "hk", "up", "down", "left", "right"};
     bool soloOnPad = false, soloGiven = false; // (what the player last touched; the button just given still held: no press in the menu)
     const auto actionOf = [](const char *name) {
         for (int i = 0; i < Table().table.count; i++) {
@@ -1064,7 +1065,7 @@ int RunWindowed(Port &port) {
     port.menu.solo.buttonName = [&](int attack) -> std::string {
         const int action = actionOf(kAttacks[attack]);
         std::string name = soloOnPad ? recomp::PadText(g_bindings.pad[0][action]) : recomp::KeyText(g_bindings.key[0][action]);
-        static constexpr std::pair<const char *, const char *> kNames[] = {{"leftshoulder", "LB"}, {"rightshoulder", "RB"}, {"lefttrigger", "LT"}, {"righttrigger", "RT"}, {"leftstick", "LEFT STICK"}, {"rightstick", "RIGHT STICK"}, {"none", "-"}};
+        static constexpr std::pair<const char *, const char *> kNames[] = {{"leftshoulder", "LB"}, {"rightshoulder", "RB"}, {"lefttrigger", "LT"}, {"righttrigger", "RT"}, {"leftstick", "LEFT STICK"}, {"rightstick", "RIGHT STICK"}, {"dpup", "PAD UP"}, {"dpdown", "PAD DOWN"}, {"dpleft", "PAD LEFT"}, {"dpright", "PAD RIGHT"}, {"none", "-"}};
         for (const auto &[one, ours] : kNames) {
             name = name == one ? ours : name;
         }
@@ -1101,11 +1102,11 @@ int RunWindowed(Port &port) {
             before = has(actionOf(other)) ? actionOf(other) : before;
         }
         for (const char *const fixed : {"up", "down", "left", "right", "start", "coin"}) {
-            if (has(actionOf(fixed))) {
+            if (has(actionOf(fixed)) && (attack < 6 || !strcmp(fixed, "start") || !strcmp(fixed, "coin"))) {
                 return true;
             }
         }
-        if (key && (ev.key.scancode == SDL_SCANCODE_RETURN || ev.key.scancode == SDL_SCANCODE_SPACE || ev.key.scancode == SDL_SCANCODE_BACKSPACE || (ev.key.scancode >= SDL_SCANCODE_RIGHT && ev.key.scancode <= SDL_SCANCODE_UP) || (ev.key.scancode >= SDL_SCANCODE_F1 && ev.key.scancode <= SDL_SCANCODE_F12))) {
+        if (key && (ev.key.scancode == SDL_SCANCODE_RETURN || ev.key.scancode == SDL_SCANCODE_SPACE || ev.key.scancode == SDL_SCANCODE_BACKSPACE || (attack < 6 && ev.key.scancode >= SDL_SCANCODE_RIGHT && ev.key.scancode <= SDL_SCANCODE_UP) || (ev.key.scancode >= SDL_SCANCODE_F1 && ev.key.scancode <= SDL_SCANCODE_F12))) {
             return true; // (the menus' own)
         }
         if (key) {
@@ -1812,6 +1813,29 @@ int RunWindowed(Port &port) {
             // left stick (recomp-common/menu_sdl.h, MenuHeld), and the game's own directions; Space, Enter and A
             // choose; Backspace and B go back
             unsigned menuNow = recomp::sdl::MenuHeld(keys, gamepads.data(), static_cast<int>(gamepads.size()));
+            unsigned moved = 0; // (solo: an arrow key or a way of the d-pad that the player gave to something else is that in the menus too)
+            if (g_solo.arcade) {
+                static constexpr struct {
+                    const char *name;
+                    SDL_Scancode key;
+                    SDL_GamepadButton button;
+                    unsigned menu;
+                } kWays[] = {{"up", SDL_SCANCODE_UP, SDL_GAMEPAD_BUTTON_DPAD_UP, recomp::kMenuUp}, {"down", SDL_SCANCODE_DOWN, SDL_GAMEPAD_BUTTON_DPAD_DOWN, recomp::kMenuDown},
+                             {"left", SDL_SCANCODE_LEFT, SDL_GAMEPAD_BUTTON_DPAD_LEFT, recomp::kMenuLeft}, {"right", SDL_SCANCODE_RIGHT, SDL_GAMEPAD_BUTTON_DPAD_RIGHT, recomp::kMenuRight}};
+                for (const auto &way : kWays) {
+                    const int own = actionOf(way.name);
+                    bool keyMoved = false, padMoved = false, padHeld = false;
+                    for (int i = 0; i < Table().table.count; i++) {
+                        keyMoved |= i != own && g_bindings.key[0][i] == way.key;
+                        padMoved |= i != own && g_bindings.pad[0][i].button == way.button;
+                    }
+                    for (SDL_Gamepad *pad : gamepads) {
+                        padHeld |= pad && SDL_GetGamepadButton(pad, way.button);
+                    }
+                    moved |= (keyMoved && keys && keys[way.key]) || (padMoved && padHeld) ? way.menu : 0;
+                }
+            }
+            menuNow &= ~moved;
             menuNow |= (previousPad & kUp) ? recomp::kMenuUp : 0;
             menuNow |= (previousPad & kDown) ? recomp::kMenuDown : 0;
             menuNow |= (previousPad & kLeft) ? recomp::kMenuLeft : 0;
@@ -1822,7 +1846,7 @@ int RunWindowed(Port &port) {
                 // solo: chosen with the player's own buttons, as set for the fights (an arcade stick's are not where a gamepad's
                 // are): any punch chooses, any kick goes back. Of the gamepads themselves only the directions; the keyboard as it was
                 constexpr unsigned kWays = recomp::kMenuUp | recomp::kMenuDown | recomp::kMenuLeft | recomp::kMenuRight;
-                menuNow = (menuNow & kWays) | recomp::sdl::MenuHeld(keys, nullptr, 0);
+                menuNow = (menuNow & kWays) | (recomp::sdl::MenuHeld(keys, nullptr, 0) & ~kWays);
             }
             menuNow |= touch.Menu();
             // (solo: each punch and kick a bit of its own, above the menu's: a second one tapped while the first is still down counts)

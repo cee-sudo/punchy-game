@@ -1,4 +1,5 @@
-0.5.1
+0.5.2
+Choose your own keys for up, down, left and right: Options, then Directions
 A complete UI overhaul, with a fresh new launcher hitting the web, straight out of 1998
 The New York subway, rebuilt in full 3D! Trains thunder past while you fight.
 Gill and Shin Akuma added as playable fighters

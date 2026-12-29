@@ -105,7 +105,7 @@ def frame(f, chosen, before, since):
         bar(m, d, i, round(rest(i) - pull(i) * left), HOT if BLOCK and i == chosen else INK, INK if BLOCK and i == chosen else tuple(round(p + (q - p) * left) for p, q in zip(PAPER, HOT)), turned=left)
     v = tall.small(VERSION); m.paste(INK, (50, Hh - 17 - v.height), v)
     return m
-VERSION = "VER 0.5.1"                                  # (the version this ships as: the user)
+VERSION = "VER 0.5.2"                                  # (the version this ships as: the user)
 SIZE, SMALL, BLOCK = 16, 16, False               # (BLOCK: the other way to show the choice, the whole bar lit)
 # Into World Tour: the bars and the band leave, and the same globe, as large, goes to the middle of the same page with a quick spin
 # from the angle it has, which dies away into a slow swaying without ever stopping; on the way one pass makes it solid (the user: all of it one move)

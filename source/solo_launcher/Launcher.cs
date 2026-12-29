@@ -339,7 +339,7 @@ class Launcher {
         Draw();
         if (was == null || now == null || now.Name != was) return;
         pressed = now;
-        if (was != "shut" && was != "min" && was != "above" && was != "below") Sounds.Play(Sounds.Click);
+        if (was != "shut" && was != "play" && was != "min" && was != "above" && was != "below") Sounds.Play(Sounds.Click);
         now.Do();
         pressed = null;
     }
@@ -417,7 +417,7 @@ class Launcher {
         } else if (looked == Update.Newest || looked == Update.ByHand) on.Text(after, B - 34, "You have the newest one.", Grey);
 
         if (page == 2) { if (!updating) Button("get", 677, 532, 811, 568, "Update", true, running == null && (Newer != null || looked == Update.NoAnswer), Renew, 0); } // (grey: nothing newer. No answer: it asks again)
-        else Button("play", 677, 532, 811, 568, running == null ? "Play" : preparing ? "Getting ready" : "Playing", true, running == null, Play, 0);
+        else Button("play", 677, 532, 811, 568, running == null ? "Play" : preparing ? "Getting ready" : "Playing", true, running == null, () => Shortly(Play), 0);
         if (updating) { spots.Clear(); Fetching(); }
         if (Asking) { spots.Clear(); Box(); }
         if (Opens) spots.Clear();
@@ -633,7 +633,6 @@ class Launcher {
             return;
         }
         played = life.Elapsed.TotalSeconds;
-        Sounds.Awake(false);
         Animate();
         Draw();
         running.Exited += (s, e) => window.Dispatcher.BeginInvoke(new Action(() => {
@@ -647,7 +646,7 @@ class Launcher {
         }));
         // (out of the way once the game has had a moment to open; back when it closes)
         var wait = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.2) };
-        wait.Tick += (s, e) => { wait.Stop(); if (running != null && !still) window.WindowState = WindowState.Minimized; };
+        wait.Tick += (s, e) => { wait.Stop(); if (running != null) Sounds.Awake(false); if (running != null && !still) window.WindowState = WindowState.Minimized; };
         wait.Start();
     }
     // The first time: the portraits, then the game. Without them (tried once) it still plays
@@ -687,7 +686,7 @@ class Launcher {
         if (running != null || updating || Opens || shortly) return;
         if (Asking) Yes();
         else if (page == 2) Renew();
-        else Play();
+        else Shortly(Play); // (the click is heard whole before the game takes the sound: the user did not hear it, 2026-12-29)
     }
     void Go(int by) { int to = Math.Max(0, Math.Min(2, page + by)); if (to != page) { Sounds.Play(Sounds.Click); Turn(to); } }
     void Key(object sender, KeyEventArgs e) {

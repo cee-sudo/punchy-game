@@ -38,7 +38,7 @@ private:
 
 class SoloMenu {
 public:
-    enum class Page { Main, Tour, Maps, Training, Sparring, Practice, Options, Pause, Partner, Moves, Again, Continue, Confirm, Buttons };
+    enum class Page { Main, Tour, Maps, Training, Sparring, Practice, Options, Pause, Partner, Moves, Again, Continue, Confirm, Buttons, Directions };
     enum class Do { None, Close, GoOn, Arcade, Training, Sparring, Restart, StartOver, Select, Title, Quit, FullScreen };
     enum class Blip { None, Move, Choose, Back };
 
@@ -81,7 +81,7 @@ public:
     void Draw(uint32_t *pixels, int width, int height) const; // (red in the low byte)
     // A sound as the sound chip would play it, stereo at its rate; `samples`: the chip's (Machine::Samples)
     static std::vector<int16_t> Sound(Blip blip, const uint8_t *samples, size_t size);
-    // The buttons' page: the attack a new button is asked for (0 to 5: light, medium, heavy punch, then the kicks; -1 none), and when it has come (or not)
+    // The buttons' page: the attack a new button is asked for (0 to 5: light, medium, heavy punch, then the kicks; 6 to 9: up, down, left, right; -1 none), and when it has come (or not)
     int Asking() const {
         return IsOpen() ? m_asking : -1;
     }

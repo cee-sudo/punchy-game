@@ -69,7 +69,7 @@ public:
     std::vector<Heard> TakeSounds() { // (since the last time)
         return std::exchange(m_said, {});
     }
-    enum class Page { Main, Tour, Training, Sparring, Practice, Options, Quit, Arcade, Buttons };
+    enum class Page { Main, Tour, Training, Sparring, Practice, Options, Quit, Arcade, Buttons, Directions };
 
     void Open();                          // (the main menu, come from nowhere: its buttons slide in)
     bool Tick(uint64_t now);              // the clock; true: there is a new picture

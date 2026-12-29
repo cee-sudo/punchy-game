@@ -197,6 +197,7 @@ const char *TitleOf(SoloMenu::Page page) { // (solo_ui_data.inc's kTitles)
     case Page::Continue: return "AGAIN";
     case Page::Confirm: return "SURE";
     case Page::Buttons: return "BUTTONS";
+    case Page::Directions: return "DIRECTIONS";
     default: return "PAUSED";
     }
 }
@@ -314,15 +315,18 @@ std::vector<SoloMenu::Row> SoloMenu::Rows(Page page) const {
         pick("GAMEPLAY SOUND MODE", FeatureSetting("solo_stage_audio") == 1 ? "No music on a 3D stage: only the sounds of the place itself." : "The original music. On a 3D stage you also hear its big sounds, like the trains.",
              "solo_stage_audio", {{"ORIGINAL MUSIC", 0}, {"SOUNDSCAPES", 1}});
         go("BUTTONS", "Choose the button for each punch and kick.", Page::Buttons);
+        go("DIRECTIONS", "Choose the key or button for up, down, left and right.", Page::Directions);
         act("FULL SCREEN", "Fill the whole monitor, or play in a window.", Do::FullScreen);
         rows.back().value = fullScreen ? "ON" : "OFF";
         onOff("SCANLINES", "Thin dark lines across the picture, like an old arcade screen.", "solo_lines");
         break;
     }
-    case Page::Buttons: {
-        static constexpr const char *kAttacks[] = {"LIGHT PUNCH", "MEDIUM PUNCH", "HEAVY PUNCH", "LIGHT KICK", "MEDIUM KICK", "HEAVY KICK"};
-        for (int i = 0; i < 6; i++) {
-            act(kAttacks[i], m_asking == i ? "Now press the button you want for it. Start leaves it as it was." : "Choose it, then press the button you want for it.", Do::None);
+    case Page::Buttons:
+    case Page::Directions: {
+        static constexpr const char *kAttacks[] = {"LIGHT PUNCH", "MEDIUM PUNCH", "HEAVY PUNCH", "LIGHT KICK", "MEDIUM KICK", "HEAVY KICK", "UP", "DOWN", "LEFT", "RIGHT"};
+        const bool ways = page == Page::Directions;
+        for (int i = ways ? 6 : 0; i < (ways ? 10 : 6); i++) {
+            act(kAttacks[i], m_asking == i ? "Now press the one you want for it. Start (or Esc on a keyboard) leaves it as it was." : "Choose it, then press the key or button you want for it.", Do::None);
             rows.back().asks = i, rows.back().value = m_asking == i ? "PRESS IT" : buttonName ? buttonName(i) : "";
         }
         break;
@@ -526,6 +530,7 @@ void SoloMenu::Show() {
         case Page::Practice: m_show.Go(To::Practice, from); break;
         case Page::Options: m_show.Go(To::Options, from); break;
         case Page::Buttons: m_show.Go(To::Buttons, from); break;
+        case Page::Directions: m_show.Go(To::Directions, from); break;
         default: m_show.Go(To::Quit); break;
         }
         m_shown = place.page;
