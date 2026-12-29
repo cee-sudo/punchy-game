@@ -2,7 +2,7 @@
 
 <picture><source media="(prefers-color-scheme: light)" srcset="pictures/logo-light.png"><img src="pictures/logo.png" width="620" alt="Third Strike: Solo Edition"></picture>
 
-### The arcade classic, made for playing alone
+### The arcade classic, made for playing solo
 
 `Single-player` &nbsp; `Beginner friendly` &nbsp; `Windows 10 and 11` &nbsp; `Controller ready`
 
