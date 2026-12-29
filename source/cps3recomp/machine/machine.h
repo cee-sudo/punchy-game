@@ -257,6 +257,10 @@ public:
     void SetListLayers(std::vector<uint8> layers) {
         m_nextLayers = std::move(layers);
     }
+    // ... and where the fight's camera was as it made the list (native::Video::camera)
+    void SetListCamera(const native::Video::Camera &camera) {
+        m_nextCamera = camera;
+    }
     // The object lists' heads as sprite RAM holds them (as the object DMA reads them: up to the end)
     std::vector<native::ListHead> BoardLists() const;
     // The check (CPS3RECOMP_NATIVE_CHECK=1, for the machine that runs the game whose code is rewritten): after every
@@ -357,6 +361,7 @@ private:
     std::vector<uint32> m_spriteList;
     std::vector<uint16> m_spriteGroup;
     std::vector<uint8> m_nextLayers, m_layers; // (solo: SetListLayers)
+    native::Video::Camera m_nextCamera, m_camera; // (solo: SetListCamera)
     uint32 m_spriteCount = 0;
     uint16 m_spriteDma = 0, m_dmaStatus = 0;
     uint32 m_charBank = 0;

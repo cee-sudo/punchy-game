@@ -76,7 +76,7 @@ struct BoundTable {
 //   The table every game shares in the collection (`shared` true) has all six, each called as a fighting game
 //   calls it and, after a dot, what the other games call it ("Light punch · Attack"), and as many players as the
 //   game with the most. Its usual layout is a fighting game's, whatever the names.
-// The usual layout. Keyboard, player 1: arrows; A S D punches (or the first three buttons), Z X C kicks; 1 Start;
+// The usual layout. Keyboard, player 1 (the user, 2026-12-28): W A S D move; U I O punches (or the first three buttons), J K L kicks; 1 Start;
 // 5 a coin. Players 2 to 4 have no keys until some are chosen. A gamepad is laid out like a six-button panel:
 // punches on the top row (West, North, right shoulder), kicks below (South, East, right trigger); Start; Back puts
 // a coin in. A game that names its buttons has them (on its own) as a beat-'em-up's pad has them: the first on
@@ -84,8 +84,8 @@ struct BoundTable {
 // and kicks together, and Quit to launcher (recomp-common's kQuitAction), have no key or button until they are given one.
 inline const BoundTable &MakeBoundTable(int players, const std::string &buttons, bool shared) {
     static constexpr SDL_Scancode kKeys[kBoundActionCount] = {
-        SDL_SCANCODE_UP, SDL_SCANCODE_DOWN, SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT, SDL_SCANCODE_A, SDL_SCANCODE_S,
-        SDL_SCANCODE_D,  SDL_SCANCODE_Z,    SDL_SCANCODE_X,    SDL_SCANCODE_C,     SDL_SCANCODE_1, SDL_SCANCODE_5,
+        SDL_SCANCODE_W, SDL_SCANCODE_S, SDL_SCANCODE_A, SDL_SCANCODE_D, SDL_SCANCODE_U, SDL_SCANCODE_I,
+        SDL_SCANCODE_O, SDL_SCANCODE_J, SDL_SCANCODE_K, SDL_SCANCODE_L, SDL_SCANCODE_1, SDL_SCANCODE_5,
         // (the punches and kicks together, the save states' four, Quit to launcher: no key until the player chooses; the
         // save states' keys in the game are F5, F9, F6 and F7 whatever is chosen)
         SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_UNKNOWN,

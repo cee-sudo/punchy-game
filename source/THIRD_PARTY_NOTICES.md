@@ -5,6 +5,24 @@ project. What follows is everything that was not; the licences of all of it are 
 
 ## In this repository
 
+### MGS1 Codec and MGS1 HUD fonts (CC BY-SA 4.0)
+
+The lettering of the menus and readouts: "MGS1 Codec Font" and "MGS1 HUD Font" by Andrew Gleeson,
+https://gleeson.itch.io/mgs1-fonts, licensed under CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/).
+Changed: their dots are written out as tables (`cps3recomp/port/solo_letters.inc`, `kFont` in
+`cps3recomp/recomp-common/text.h`, both under the same licence), made by `assets/solo/fonts.py`.
+
+### Sounds (in the releases only, not in this repository)
+
+The menus' sounds (`solo_sounds.bin`) and the New York stage's (`stage3d.snd`) are cut out of real recordings: from the
+Sonniss "#GameAudioGDC" bundles (https://sonniss.com/gameaudiogdc), whose licence allows them in games but not to be passed
+on as sounds by themselves; from "Metal Impact Sounds" (https://opengameart.org/content/metal-impact-sounds, CC0 1.0); and
+from the Sunset Editorial library of the USC archive (https://archive.org, `SSE_Library`, CC0 1.0). The menus' music
+(`solo_music.bin`) is the project's own.
+
+The cat in the menus (`solo_cat.bin`) is a clip found online; who made it is not known. If it is yours, say so and it is
+credited or taken out.
+
 ### MAME's CPS-3 driver (facts and drawing rules, BSD-3-Clause)
 
 No MAME code is here, but some of the board's code follows MAME's CPS-3 driver (`src/mame/capcom/cps3.cpp`,
@@ -125,8 +143,6 @@ December 2026 on, under the same licence. Also used by them:
 - How dark Fightcade's scanlines are, read in the source of its FBNeo; the drawing is written here, none of its code or pictures.
 - [Velopack](https://velopack.io) 1.2.161 (MIT, copyright 2021 Caelan Sayler, 2024 Velopack Ltd.) puts new versions in place: `Velopack.dll`, `Update.exe` and the small program that opens
   the launcher. It uses [Json.NET](https://www.newtonsoft.com/json) 13.0.4 (MIT, copyright 2007 James Newton-King).
-- The GitHub and YouTube symbols in the launcher (`solo_launcher/look/launcher.xaml`) are from [Simple Icons](https://simpleicons.org/) (CC0 1.0). The marks
-  belong to GitHub and Google.
 
 ### Facts about 3rd Strike
 

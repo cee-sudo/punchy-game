@@ -17,6 +17,7 @@
 #include <chrono>
 #include <ctime>
 #include "png_write.h"
+#include <cmath>
 #include <cstdlib>
 
 namespace cps3recomp {
@@ -475,7 +476,9 @@ void Machine::BenchFrame() {
     };
     auto gpu = [&] {
         Clock::time_point at = Clock::now();
-        native::BuildFrame(board.native, board.SpriteRamBytes(), m_renderer.margin, m_renderer.shift, m_gpuFrame);
+        if (!BuildScene()) {
+            native::BuildFrame(board.native, board.SpriteRamBytes(), m_renderer.margin, m_renderer.shift, m_gpuFrame);
+        }
         const double build = Seconds(at);
         at = Clock::now();
         b.presenter.ShowNative(m_gpuFrame, board.native, native::ShownText(board.SsRam()), where);
@@ -493,6 +496,273 @@ void Machine::BenchFrame() {
     } else {
         gpu();
         cpu();
+    }
+}
+
+// solo: whether an object is a shadow on the floor (a fighter's, a projectile's): blended, palette 0, on layer 68 (measured on
+// three stages' fights, 2026-12-27: nothing else blended is there)
+static bool SceneShadow(const native::Object &o) {
+    return (o.words[2] & 3) != 0 && (o.words[0] >> 10 & 1) && (o.words[0] & 0x1FF) == 0 && o.priority == 68;
+}
+
+// ... those of this frame, by the list they came in (each fighter's is one: a few objects side by side), as the columns the
+// first and the last of their pixels are in
+void Machine::SceneShadows() {
+    static native::Frame shadows;
+    native::BuildFrame(board.native, board.SpriteRamBytes(), m_renderer.margin, m_renderer.shift, shadows,
+                       [](const void *, const native::Object &o, uint32_t) { return SceneShadow(o); });
+    m_gpuFrame.sceneShadows = 0;
+    const uint8_t *textures = board.native.textures.Pixels();
+    int group = -1;
+    for (size_t i = 0; i < shadows.tiles.size(); i++) {
+        const native::Tile &t = shadows.tiles[i];
+        if (shadows.tileFrom[i] != native::Frame::kFromObject) {
+            continue;
+        }
+        int left = t.ex, right = t.sx;
+        for (int y = t.sy; y < t.ey; y++) {
+            const uint8_t *line = textures + t.source + ((t.yIndex + (y - t.sy) * t.dy) >> 16 & 15) * 16;
+            for (int x = t.sx; x < t.ex; x++) {
+                if (line[(t.xBase + (x - t.sx) * t.dx) >> 16 & 15]) {
+                    left = std::min(left, x);
+                    right = std::max(right, x + 1);
+                }
+            }
+        }
+        const int from = board.native.objects[shadows.tileObject[i]].group;
+        if (from != group) {
+            if (m_gpuFrame.sceneShadows == native::Frame::kSceneShadows) {
+                break;
+            }
+            group = from;
+            m_gpuFrame.sceneShadow[m_gpuFrame.sceneShadows++] = {left, right};
+        } else {
+            auto &s = m_gpuFrame.sceneShadow[m_gpuFrame.sceneShadows - 1];
+            s = {std::min(s.left, left), std::max(s.right, right)};
+        }
+    }
+}
+
+// solo: where a tilemap is as this frame shows it, at the line of the fighters' feet: its column at the picture's left (with
+// that line's own scroll) and its scroll up (raster.cpp, BuildFrame)
+std::pair<int, int> Machine::FloorAt(int t) const {
+    const native::FrameRegisters &r = board.native.registers;
+    const int row = 201, mapLine = (row + r.tilemap[t][1] + 4) & 0x3FF;
+    const uint32_t second = static_cast<uint32_t>(r.tilemap[t][2]) << 16 | r.tilemap[t][3], third = static_cast<uint32_t>(r.tilemap[t][4]) << 16 | r.tilemap[t][5];
+    int across = r.tilemap[t][0];
+    if (second >> 14 & 1) {
+        const uint8_t *b = board.SpriteRamBytes() + ((third >> 24 & 0x7F) << 10 | ((mapLine + 16) & 0x3FF)) * 4;
+        across += (b[0] << 8 | b[1]) & 0x3FF;
+    }
+    return {across, r.tilemap[t][1]};
+}
+
+// solo: the frame with a 3D stage in place of the game's own, if one is on for the stage being fought on (port/stage3d.h)
+bool Machine::BuildScene() {
+    const native::Video::Camera &camera = board.native.camera;
+    if (!native::g_scene.own || native::g_scene.off || camera.stage < 0 || (native::g_scene.stage >= 0 && native::g_scene.stage != camera.stage)) {
+        return false;
+    }
+    native::BuildFrame(board.native, board.SpriteRamBytes(), m_renderer.margin, m_renderer.shift, m_gpuFrame,
+                       [](const void *, const native::Object &o, uint32_t) {
+                           // (SOLO_STAGE3D_ONLY=behind or =before: only what the game itself draws behind its stage's picture, or
+                           // before it with the fighters: to take it down for a 3D stage, tools/stage3d/things.py; =empty: nothing; =nobody: nor their
+                           // shadows, nor the text layer with the life bars (native_gpu.cpp))
+                           static const char *only = getenv("SOLO_STAGE3D_ONLY");
+                           const bool behind = native::g_scene.behind && native::g_scene.behind(o);
+                           return !native::g_scene.own(o) && !SceneShadow(o) && (!only || (only[0] == 'b' && (only[2] == 'h') == behind));
+                       });
+    m_gpuFrame.scene = true;
+    for (size_t i = 0; native::g_scene.behind && i < m_gpuFrame.tiles.size(); i++) {
+        if (m_gpuFrame.tileFrom[i] == native::Frame::kFromObject && native::g_scene.behind(board.native.objects[m_gpuFrame.tileObject[i]])) {
+            m_gpuFrame.tiles[i].producer = 3;
+            m_gpuFrame.sceneBehind = true;
+        }
+    }
+    m_gpuFrame.sceneX = camera.x;
+    m_gpuFrame.sceneY = camera.y;
+    // (a test: across,up: the scene seen from there, whatever the fight does; across,up,to,seconds,since: gliding from there to `to` and
+    // back in so long, `since` seconds of it done at the first picture taken: show.py)
+    static const char *seenFrom = getenv("SOLO_STAGE3D_CAMERA"), *begun = getenv("SOLO_PRESENT_FROM");
+    if (seenFrom) {
+        int to = 0;
+        float seconds = 0, since = 0;
+        if (sscanf(seenFrom, "%d,%d,%d,%f,%f", &m_gpuFrame.sceneX, &m_gpuFrame.sceneY, &to, &seconds, &since) >= 4 && seconds > 0) {
+            const float t = (static_cast<float>(static_cast<double>(frame) - (begun ? atof(begun) : 0.0)) / 60.0f + since) / seconds;
+            m_gpuFrame.sceneX += static_cast<int>(std::lround(static_cast<float>(to - m_gpuFrame.sceneX) * (0.5f - 0.5f * std::cos(6.2831853f * t))));
+        }
+    }
+    m_gpuFrame.sceneShift = m_renderer.shift;
+    // (from the first frame of the stage on; a stage left, or a state loaded from before, begins it anew)
+    if (camera.stage != m_sceneStage || frame < m_sceneSince || frame > m_sceneLast + 120) {
+        m_sceneStage = camera.stage;
+        m_sceneSince = frame;
+        m_sceneOpens = native::g_scene.entrance && native::g_scene.entrance();
+    }
+    m_sceneLast = frame;
+    // (a test: always as it is then, in frames, tools/stage3d/moments.py; 720+: then at the first picture taken, and on from there)
+    static const char *fixed = getenv("SOLO_STAGE3D_AT"), *first = getenv("SOLO_PRESENT_FROM");
+    m_gpuFrame.sceneTime = (fixed ? static_cast<uint32_t>(atoi(fixed)) : 0) +
+                           (!fixed ? static_cast<uint32_t>(frame - m_sceneSince) : fixed[strlen(fixed) - 1] == '+' ? static_cast<uint32_t>(frame - (first ? strtoull(first, nullptr, 10) : m_sceneSince)) : 0);
+    m_gpuFrame.sceneComes = fixed ? 0 : SceneComes();
+    // (its shake: how far the floor's own tilemap is from where the camera puts it: the second tilemap, on every stage,
+    // measured 2026-12-27, SOLO_STAGE3D_LOG: across, the camera's place less 192; up, 764 less the camera's in a map 512
+    // high, 756 on Dudley's and Q's. Only while the game says it shakes, and for the frame after, a line at most: on
+    // Yun's and Remy's stages that tilemap is a frame ahead of the camera as it goes up)
+    const auto off = [](int v) { return ((v % 512) + 768) % 512 - 256; };
+    const auto [across, up] = FloorAt(1);
+    const int shakeX = off(across - camera.x + 192), shakeY = off(up + camera.y - (camera.stage == 4 || camera.stage == 18 ? 756 : 764));
+    const bool ahead = (camera.stage == 3 || camera.stage == 20) && camera.y != 0;
+    const auto shaken = [&](int by, int left) { return !ahead && std::abs(by) <= (left > 0 ? 16 : 1) ? by : 0; };
+    m_gpuFrame.sceneQuakeX = shaken(shakeX, camera.quakeX);
+    m_gpuFrame.sceneQuakeY = shaken(shakeY, camera.quakeY);
+    static const char *only = getenv("SOLO_STAGE3D_ONLY");
+    if (only && only[0] == 'n') {
+        m_gpuFrame.sceneShadows = 0;
+    } else {
+        SceneShadows();
+    }
+    return true;
+}
+
+// solo: a train comes in as a match opens, braking evenly as it always does, and stands 6 seconds after the stage came on. (Tried: timed to stand as
+// the fight begins, however long the fighters take to come in; back at the user's word, 2026-12-28)
+float Machine::SceneComes() const {
+    const float left = m_sceneOpens ? std::max(0.0f, 1 - static_cast<float>(frame - m_sceneSince) / 360) : 0;
+    return left * left;
+}
+
+bool Machine::SceneHeard(uint32_t &time, double &camera, int &since) const {
+    since = m_sceneOpens ? static_cast<int>(frame - m_sceneSince) : -1;
+    time = m_gpuFrame.sceneTime + static_cast<uint32_t>(frame - m_sceneLast);
+    camera = m_gpuFrame.sceneX - 512;
+    return m_gpuFrame.scene && !native::g_scene.off && board.native.camera.stage == m_sceneStage && m_sceneStage >= 0 && frame >= m_sceneLast && frame <= m_sceneLast + 8;
+}
+
+// solo, a check (SOLO_STAGE3D_LOG=1): the camera a frame's 3D stage is drawn with, beside where the game itself drew its stage:
+// each tilemap's place across at the line of the fighters' feet, from the tiles themselves (in columns, over 1024)
+void Machine::LogScene() const {
+    static const bool log = getenv("SOLO_STAGE3D_LOG") != nullptr;
+    if (!log) {
+        return;
+    }
+    static native::Frame whole;
+    native::BuildFrame(board.native, board.SpriteRamBytes(), m_renderer.margin, m_renderer.shift, whole);
+    fprintf(stderr, "scene %llu stage %d camera %d %d shift %d zoom %u %u feet", static_cast<unsigned long long>(frame), board.native.camera.stage, m_gpuFrame.sceneX,
+            m_gpuFrame.sceneY, m_gpuFrame.sceneShift, whole.screen.zoomX, whole.screen.zoomY);
+    for (int t = 0; t < 4; t++) {
+        const int row = 201;
+        const auto [across, up] = FloorAt(t);
+        const bool drawn = std::any_of(whole.tiles.begin(), whole.tiles.end(), [&](const native::Tile &tile) {
+            return whole.tileFrom[static_cast<size_t>(&tile - whole.tiles.data())] == t && tile.sy == row;
+        });
+        fprintf(stderr, " %d:%s%d,%d", t, drawn ? "" : "-", across & 0x3FF, up & 0x3FF);
+    }
+    fprintf(stderr, " shake %d %d left %d %d\n", m_gpuFrame.sceneQuakeX, m_gpuFrame.sceneQuakeY, board.native.camera.quakeX, board.native.camera.quakeY);
+    for (int i = 0; i < m_gpuFrame.sceneShadows; i++) {
+        fprintf(stderr, "  shadow %d-%d\n", m_gpuFrame.sceneShadow[i].left, m_gpuFrame.sceneShadow[i].right);
+    }
+    // (SOLO_STAGE3D_LOG=2: and each blended object: its words, its layer, its box on the picture)
+    // (=3: every object, not only the blended ones: which is which, for a scene that has its own in place of one: solo_layers.cpp)
+    static const bool every = getenv("SOLO_STAGE3D_LOG")[0] == '3', blends = every || getenv("SOLO_STAGE3D_LOG")[0] == '2';
+    for (size_t i = 0; blends && i < whole.tiles.size();) {
+        const uint16_t object = whole.tileObject[i];
+        int left = 9999, top = 9999, right = 0, bottom = 0, tiles = 0;
+        const native::Tile &first = whole.tiles[i];
+        const uint8_t from = whole.tileFrom[i], priority = whole.tilePriority[i];
+        for (; i < whole.tiles.size() && whole.tileObject[i] == object && whole.tileFrom[i] == from; i++, tiles++) {
+            left = std::min(left, whole.tiles[i].sx), right = std::max(right, whole.tiles[i].ex), top = std::min(top, whole.tiles[i].sy), bottom = std::max(bottom, whole.tiles[i].ey);
+        }
+        if (from == native::Frame::kFromObject && (every || first.mode != 0) && object < board.native.objects.size()) {
+            const uint32_t *w = board.native.objects[object].words;
+            fprintf(stderr, "  blend %llu object %d group %d words %08X %08X %08X %08X layer %d box %d-%d %d-%d tiles %d mode %d base %X source %X\n", static_cast<unsigned long long>(frame), object,
+                    board.native.objects[object].group, w[0], w[1], w[2], w[3], priority, left, right, top, bottom, tiles, first.mode, first.base, first.source);
+        }
+    }
+}
+
+// solo: the stage's tilemaps whole, as they are now (port/solo_parts.cpp makes the player's pictures of them; StudyStage writes them down)
+std::array<std::vector<uint8_t>, 4> Machine::StageMaps() const {
+    const native::FrameRegisters &r = board.native.registers;
+    const uint8_t *ram = board.SpriteRamBytes(), *textures = board.native.textures.Pixels();
+    const uint16_t *colours = board.native.palette.Colours();
+    const auto word = [&](uint32_t at) { return static_cast<uint32_t>(ram[at * 4]) << 24 | ram[at * 4 + 1] << 16 | ram[at * 4 + 2] << 8 | ram[at * 4 + 3]; };
+    native::Frame whole;
+    native::BuildFrame(board.native, ram, m_renderer.margin, 0, whole);
+    std::array<std::vector<uint8_t>, 4> maps;
+    for (int t = 0; t < 4; t++) {
+        if (std::none_of(whole.tileFrom.begin(), whole.tileFrom.end(), [&](uint8_t from) { return from == t; })) {
+            continue;
+        }
+        const uint32_t base = (static_cast<uint32_t>(r.tilemap[t][4]) & 0x7F) << 10;
+        std::vector<uint8_t> &out = maps[static_cast<size_t>(t)];
+        out.assign(1024 * 1024 * 4, 0);
+        for (uint32_t row = 0; row < 64; row++) {
+            for (uint32_t column = 0; column < 64; column++) {
+                const uint32_t tile = word(base + (row << 6) + column), palette = (tile & 0x1FF) * ((tile >> 9 & 1) ? 64 : 256);
+                for (uint32_t y = 0; y < 16; y++) {
+                    for (uint32_t x = 0; x < 16; x++) {
+                        const uint8_t texel = textures[(tile >> 17) * 256 + ((tile >> 11 & 1) ? 15 - y : y) * 16 + ((tile >> 12 & 1) ? 15 - x : x)];
+                        const uint16_t c = colours[(palette + texel) & 0x1FFFF];
+                        uint8_t *p = &out[(((row * 16 + y) * 1024) + column * 16 + x) * 4];
+                        p[0] = static_cast<uint8_t>((c & 31) << 3), p[1] = static_cast<uint8_t>((c >> 5 & 31) << 3), p[2] = static_cast<uint8_t>((c >> 10 & 31) << 3), p[3] = texel ? 255 : 0;
+                    }
+                }
+            }
+        }
+    }
+    return maps;
+}
+
+// solo, for studying the game's own stages (SOLO_STAGE_STUDY=PREFIX, tools/stage3d/study.py; what it writes is the game's art and
+// stays on this PC): the stage's tilemaps whole (1024 x 1024, once, as they are at 5 seconds into the match, and each time the
+// frame is a multiple of 600), and every fourth frame where each line of the picture has each tilemap
+void Machine::StudyStage() {
+    static const char *const to = getenv("SOLO_STAGE_STUDY");
+    const native::Video::Camera &camera = board.native.camera;
+    if (!to || camera.stage < 0) {
+        return;
+    }
+    static FILE *lines = fopen((std::string(to) + "lines.txt").c_str(), "w");
+    static uint64_t first = frame;
+    const native::FrameRegisters &r = board.native.registers;
+    const uint8_t *ram = board.SpriteRamBytes();
+    const auto word = [&](uint32_t at) { return static_cast<uint32_t>(ram[at * 4]) << 24 | ram[at * 4 + 1] << 16 | ram[at * 4 + 2] << 8 | ram[at * 4 + 3]; };
+    static native::Frame whole;
+    native::BuildFrame(board.native, ram, m_renderer.margin, 0, whole);
+    if (lines && frame % 4 == 0) {
+        fprintf(lines, "frame %llu %d %d %d\n", static_cast<unsigned long long>(frame), camera.stage, camera.x, camera.y);
+        // (each line's tilemaps in the order they are drawn, and each one's column at the left)
+        std::vector<std::string> shown(224);
+        std::vector<int> last(224, -1);
+        for (size_t i = 0; i < whole.tiles.size(); i++) {
+            const int t = whole.tileFrom[i], y = whole.tiles[i].sy;
+            if (t < 4 && y >= 0 && y < 224 && last[static_cast<size_t>(y)] != t) {
+                last[static_cast<size_t>(y)] = t;
+                const uint32_t second = static_cast<uint32_t>(r.tilemap[t][2]) << 16 | r.tilemap[t][3], third = static_cast<uint32_t>(r.tilemap[t][4]) << 16 | r.tilemap[t][5];
+                const int mapLine = (y + r.tilemap[t][1] + 4) & 0x3FF;
+                int across = r.tilemap[t][0];
+                if (second >> 14 & 1) {
+                    across += static_cast<int>(word((third >> 24 & 0x7F) << 10 | ((mapLine + 16) & 0x3FF)) >> 16 & 0x3FF);
+                }
+                shown[static_cast<size_t>(y)] += " " + std::to_string(t) + ":" + std::to_string(across & 0x3FF) + ":" + std::to_string(mapLine);
+            }
+        }
+        for (int y = 0; y < 224; y++) {
+            fprintf(lines, "%d%s\n", y, shown[static_cast<size_t>(y)].c_str());
+        }
+        fflush(lines);
+    }
+    if (frame - first != 300 && frame % 600) {
+        return;
+    }
+    const auto maps = StageMaps();
+    for (int t = 0; t < 4; t++) {
+        const std::vector<uint8_t> &out = maps[static_cast<size_t>(t)];
+        if (FILE *f = out.empty() ? nullptr : fopen((std::string(to) + "map" + std::to_string(t) + "_" + std::to_string(frame) + ".rgba").c_str(), "wb")) {
+            fwrite(out.data(), 1, out.size(), f);
+            fclose(f);
+        }
     }
 }
 
@@ -830,6 +1100,9 @@ void Machine::RunFrame() {
                                0, FrontNow());
             native::AddGuest(m_gpuGuestVideo, m_stage->SpriteRamBytes(), m_gpuFrame,
                              [](const void *self, const native::Object &o, uint32_t) { return static_cast<const Machine *>(self)->nativeStageObject(o); }, this);
+        } else if (BuildScene()) {
+            LogScene();
+            StudyStage();
         } else {
             native::BuildFrame(board.native, board.SpriteRamBytes(), m_renderer.margin, m_renderer.shift, m_gpuFrame);
         }

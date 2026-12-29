@@ -65,7 +65,7 @@ constexpr SoloCharacter kSoloCharacters[] = {
      {{"Youhou", "QCF x2 + P", "Fast palm"}, {"Sourai Rengeki", "QCF x2 + P", "Rushing flurry"}, {"Genei Jin", "QCF x2 + P", "Timed power-up for huge combos"}},
      {{"Zesshou Hohou", "QCF + P", ""}, {"Tetsuzanko", "DP + P", ""}, {"Nishokyaku", "DP + K", ""}, {"Kobokushi", "QCB + P", ""}}},
     {"gill", "Gill", "The boss. Not on the normal select screen.",
-     {{"Meteor Strike", "QCF x2 + P", "Meteors"}, {"Seraphic Wing", "QCF x2 + K", "Screen-filling beam"}, {"Resurrection", "automatic", "Revives him once"}},
-     {}},
+     {{"Meteor Strike", "QCF x2 + P", "Burning rocks fall from the sky."}, {"Seraphic Wing", "QCF x2 + K", "A blast from his wings that fills the screen."}, {"Resurrection", "automatic", "Knocked out, he gets up again. Works by itself."}},
+     {{"Pyrokinesis", "QCF + P", ""}, {"Cyber Lariat", "DP + P", ""}, {"Moonsault Knee Drop", "QCB + P", ""}}}, // (his: tried in the game, 2026-12-28)
 };
 } // namespace port

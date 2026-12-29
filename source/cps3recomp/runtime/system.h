@@ -85,6 +85,10 @@ public:
     // (machine::Machine::NativeInSync), is then made ready for the GPU (native::BuildFrame) instead of drawn on the CPU,
     // which draws it only if asked for it (Picture). The picture is the same either way (checknative.sh)
     bool gpuPicture = false;
+    // solo: whether a 3D stage is what one sees, its time (in frames) and how many columns the camera is right of the middle:
+    // for what it sounds like (port/stage_sound.h). As the last picture had it, and on from there
+    // (`since`: the frames since the match opened with this stage; -1: it did not)
+    bool SceneHeard(uint32_t &time, double &camera, int &since) const;
     // The last frame made ready for the GPU (none: it was drawn on the CPU, or its picture changed since)
     const native::Frame *GpuFrame() const {
         return m_gpuReady ? &m_gpuFrame : nullptr;
@@ -153,6 +157,8 @@ public:
     Soundtrack soundtrack;
 
     void Serialize(Archive &ar);
+    // (solo: the stage's tilemaps whole, 1024 x 1024 dots of 4 bytes each; empty: not on the picture now. port/solo_parts.cpp)
+    std::array<std::vector<uint8_t>, 4> StageMaps() const;
 
     // A second board whose picture is the stage (the definitive version's stages from the other games): its picture is
     // drawn with only its objects that `stageObject` says are the stage, and this board's other objects over it. It is
@@ -259,12 +265,21 @@ private:
     void ComparePixels(int kind);
     // (the frame made ready for the GPU, gpuPicture: its picture not yet drawn on the CPU)
     native::Frame m_gpuFrame;
+    int m_sceneStage = -1;                      // (solo: the stage the 3D one was last drawn for,
+    uint64_t m_sceneSince = 0, m_sceneLast = 0; // the frame it came on, and the last with it)
+    bool m_sceneOpens = false;                  // (a match opened as it came on)
+    float SceneComes() const;
     bool m_gpuReady = false;
     native::Video m_gpuVideo;
     std::vector<uint8_t> m_gpuText;
     std::array<uint64_t, native::Textures::kPages> m_gpuPages{};
     uint64_t m_gpuColours = 0;
     void KeepGpuFrame();
+    std::pair<int, int> FloorAt(int tilemap) const; // (solo)
+    bool BuildScene();
+    void SceneShadows();
+    void LogScene() const;
+    void StudyStage(); // (solo: port/stage3d.h, a check)
     // (a frame with the stage board's stage: its interface as it was at this frame's end, for the GPU and an owed picture)
     native::Video m_gpuGuestVideo;
     std::array<uint64_t, native::Textures::kPages> m_gpuGuestPages{};

@@ -13,6 +13,7 @@ class Update {
     readonly UpdateManager from;
     readonly UpdateInfo what;
     public string Version { get { string v = what.TargetFullRelease.Version.ToString(); return v.EndsWith(".0") ? v.Substring(0, v.Length - 2) : v; } }
+    public double Large { get { return what.TargetFullRelease.Size / 1e6; } } // (megabytes)
     Update(UpdateManager from, UpdateInfo what) { this.from = from; this.what = what; }
 
     static IUpdateSource Source() {
@@ -23,15 +24,18 @@ class Update {
     }
     // The first thing the program does: Velopack starts it for its own steps too
     public static void Begin() { VelopackApp.Build().Run(); }
-    // A newer version, or null (also when there is no network)
-    public static Update Look() {
+    public const string Newest = "newest", NoAnswer = "no answer", ByHand = "by hand", Found = "found";
+    // A newer version, or null; and why
+    public static Update Look(out string why) {
         try {
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12; // (not on by itself in older Windows 10)
             var from = new UpdateManager(Source());
-            if (!from.IsInstalled) return null;
+            if (!from.IsInstalled) { why = ByHand; return null; }
             var what = from.CheckForUpdates();
+            why = what == null ? Newest : Found;
             return what == null ? null : new Update(from, what);
         } catch (Exception) { // (an update is never a reason not to play)
+            why = NoAnswer;
             return null;
         }
     }

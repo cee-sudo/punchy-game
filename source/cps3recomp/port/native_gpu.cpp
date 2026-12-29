@@ -100,7 +100,7 @@ NativeGpu::~NativeGpu() {
 bool NativeGpu::Open(SDL_GPUDevice *device, std::string &error) {
     m_device = device;
     m_tilesPass = MakePass(device, k_native_tiles_comp_spirv, sizeof(k_native_tiles_comp_spirv), k_native_tiles_comp_msl, 5, 1);
-    m_resolvePass = MakePass(device, k_native_resolve_comp_spirv, sizeof(k_native_resolve_comp_spirv), k_native_resolve_comp_msl, 3, 2);
+    m_resolvePass = MakePass(device, k_native_resolve_comp_spirv, sizeof(k_native_resolve_comp_spirv), k_native_resolve_comp_msl, 3, 3);
     m_composePass = MakePass(device, k_native_compose_comp_spirv, sizeof(k_native_compose_comp_spirv), k_native_compose_comp_msl, 1, 3);
     m_composeParams = MakeBuffer(device, 32);
     m_tilesParams = MakeBuffer(device, 32);
@@ -124,7 +124,7 @@ bool NativeGpu::Open(SDL_GPUDevice *device, std::string &error) {
     m_composed = MakeTexture(device, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE,
                              kOverlayWidth, kOverlayHeight);
     if (!m_tilesPass || !m_resolvePass || !m_composePass || !m_composeParams || !m_overlay || !m_composed || !m_tilesParams || !m_resolveParams || !m_rowStarts || !m_textures || !m_palette || !m_text ||
-        !m_colours || !m_picture || !Grow(m_tiles, m_tilesCapacity, 48 * 4096) || !Grow(m_rowTiles, m_rowTilesCapacity, 4 * 65536)) {
+        !m_colours || !m_picture || !m_stage3d.Open(device) || !Grow(m_tiles, m_tilesCapacity, 48 * 4096) || !Grow(m_rowTiles, m_rowTilesCapacity, 4 * 65536)) {
         error = SDL_GetError();
         Close();
         return false;
@@ -144,6 +144,7 @@ void NativeGpu::Close() {
             SDL_ReleaseGPUComputePipeline(m_device, p);
         }
     }
+    m_stage3d.Close();
     for (SDL_GPUBuffer *b : {m_tilesParams, m_tiles, m_rowStarts, m_rowTiles, m_textures, m_resolveParams, m_palette, m_text, m_composeParams}) {
         if (b) {
             SDL_ReleaseGPUBuffer(m_device, b);
@@ -191,7 +192,7 @@ SDL_GPUCommandBuffer *NativeGpu::Draw(SDL_GPUCommandBuffer *cmd, const cps3recom
     // with its pieces in front, those and the game's things in front of them in the next two)
     const cps3recomp::native::Video *guest = f.guest ? f.guestVideo : nullptr;
     const bool bands = guest && f.bands;
-    const uint32_t rows = bands ? static_cast<uint32_t>(kRows) : guest ? static_cast<uint32_t>(kBufferHeight + f.guestBufferHeight) : static_cast<uint32_t>(f.bufferHeight);
+    const uint32_t rows = bands || (f.scene && f.sceneBehind) ? static_cast<uint32_t>(kRows) : guest ? static_cast<uint32_t>(kBufferHeight + f.guestBufferHeight) : static_cast<uint32_t>(f.bufferHeight);
     const auto rowOf = [](const Tile &t, int y) { return (t.producer & 3) * kBufferHeight + y; };
     m_rowStartsData.assign(kRows + 1, 0);
     for (const Tile &t : f.tiles) {
@@ -243,10 +244,14 @@ SDL_GPUCommandBuffer *NativeGpu::Draw(SDL_GPUCommandBuffer *cmd, const cps3recom
         toRgb(guest->palette.Colours(), m_guestRgb);
         cps3recomp::native::BlendScales(guest->palette.Colours(), m_guestScales); // (its blends over the game's: Frame::bands)
     }
-    const bool scales = guest && (!m_texturesSent || v.palette.Version() != m_scalesFrom);
+    const bool scene = !guest && m_stage3d.Ready(f); // solo: a 3D stage under the game's things, of this very frame
+    const bool scales = (guest || scene) && (!m_texturesSent || v.palette.Version() != m_scalesFrom);
     if (scales) {
         m_scalesFrom = v.palette.Version();
-        cps3recomp::native::BlendScales(v.palette.Colours(), m_scales);
+        cps3recomp::native::BlendScales(v.palette.Colours(), m_scales, scene ? 0x1000 : 1); // (the game's stages' colours: 1000-1FFF)
+    }
+    if (scene) {
+        m_stage3d.Draw(cmd, f, m_scales[4]); // (a shadow's blend is the palette's bank 4: raster.h, Tile's mode 2)
     }
     // The textures' pages changed since last sent
     std::vector<int> pages; // (a guest's from 128)
@@ -293,7 +298,7 @@ SDL_GPUCommandBuffer *NativeGpu::Draw(SDL_GPUCommandBuffer *cmd, const cps3recom
     const uint32_t fx = f.screen.StepX(), fy = f.screen.StepY();
     const uint32_t gfx = guest ? f.guestScreen.StepX() : 0, gfy = guest ? f.guestScreen.StepY() : 0;
     const int32_t resolveParams[12] = {f.width, f.height, static_cast<int32_t>(fx), static_cast<int32_t>(fy), f.margin, f.textScrollY,
-                                       static_cast<int32_t>(f.textPalette), guest ? 1 : 0, static_cast<int32_t>(gfx), static_cast<int32_t>(gfy), bands ? 1 : 0, 0};
+                                       static_cast<int32_t>(f.textPalette), guest ? 1 : 0, static_cast<int32_t>(gfx), static_cast<int32_t>(gfy), bands ? 1 : 0, scene ? f.sceneBehind ? 2 : 1 : 0};
     // One upload of everything
     // (the overlay: sent when it changed)
     // (one column and one row past it are written too: NativeGpu::Overlay)
@@ -367,7 +372,10 @@ SDL_GPUCommandBuffer *NativeGpu::Draw(SDL_GPUCommandBuffer *cmd, const cps3recom
     if (scales) {
         put(m_palette, m_scales, 48 * 4, 2 * kPaletteSize);
     }
-    put(m_text, ss, kTextSize);
+    // (solo, a test: SOLO_STAGE3D_ONLY=nobody: a 3D stage with nothing on it, the life bars neither)
+    static const char *only = getenv("SOLO_STAGE3D_ONLY");
+    static const std::vector<uint8_t> noText(only && only[0] == 'n' ? kTextSize : 0);
+    put(m_text, scene && !noText.empty() ? noText.data() : ss, kTextSize);
     SDL_UnmapGPUTransferBuffer(m_device, m_upload);
     SDL_GPUCopyPass *copy = SDL_BeginGPUCopyPass(cmd);
     for (const Copy &c : copies) {
@@ -418,10 +426,11 @@ SDL_GPUCommandBuffer *NativeGpu::Draw(SDL_GPUCommandBuffer *cmd, const cps3recom
     }
     // The picture
     {
-        SDL_GPUStorageTextureReadWriteBinding out[2] = {};
+        SDL_GPUStorageTextureReadWriteBinding out[3] = {};
         out[0].texture = m_colours;
         out[1].texture = m_picture;
-        SDL_GPUComputePass *pass = SDL_BeginGPUComputePass(cmd, out, 2, nullptr, 0);
+        out[2].texture = m_stage3d.Picture();
+        SDL_GPUComputePass *pass = SDL_BeginGPUComputePass(cmd, out, 3, nullptr, 0);
         SDL_BindGPUComputePipeline(pass, m_resolvePass);
         SDL_GPUBuffer *buffers[3] = {m_resolveParams, m_palette, m_text};
         SDL_BindGPUComputeStorageBuffers(pass, 0, buffers, 3);

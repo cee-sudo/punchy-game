@@ -264,22 +264,68 @@ struct SoloSelect {
     int age = 0, artAge = 0;     // frames since the screen, and since a super art is being chosen
     bool versus = false;         // the versus screen: both names and super arts, nothing to choose
     int winner = -1;             // the winner's screen: which side, with their words at the foot
+    int turn = 0;                // whose choice is shown: 0 the player's, 1 the other side's
+    int page = 0;                // frames since theirs began
+    int picked = -1, done = -1;  // ... since the fighter was taken, and the super art (-1: not yet)
+    int back = 999;              // ... since the fighter was given back
     int left = 0;                // where the faces' slanted band is: its left edge at the picture's middle line
+    int frame = 0;               // (the game's, counted: what goes from one page to the next is timed by it)
 };
-// The Solo Edition's grid of fighters, by rows (the last place: random)
-constexpr int kSoloColumns = 5, kSoloRows = 4;
-constexpr const char *kSoloGrid[kSoloRows][kSoloColumns] = {{"ryu", "ken", "chunli", "alex", "yun"},
-                                                            {"yang", "makoto", "dudley", "ibuki", "elena"},
-                                                            {"gouki", "urien", "sean", "hugo", "necro"},
-                                                            {"q", "oro", "remy", "twelve", ""}};
+// The Solo Edition's places of the fighters: straight rows from the lowest, each a little further right than the one below, whole bubbles only (the user,
+// 2026-12-28: "can we reorganize the bubbles"); who belongs together stands together ("": random, nullptr: nobody). Gill and Shin Akuma are the two the game hides
+// from its own character select (numbers 0 and 15; both played whole matches: 2026-12-28). The game's own board: FaceKey, solo_screens.cpp
+constexpr int kSoloColumns = 4, kSoloRows = 6, kSoloRandom = 0, kSoloShin = 2, kSoloGill = 3; // (their places)
+constexpr const char *kSoloGrid[kSoloRows][kSoloColumns] = {{"", "gouki", "shin", "gill"}, {"oro", "q", "remy", "urien"}, {"dudley", "hugo", "necro", "twelve"},
+                                                            {"yun", "yang", "makoto", "elena"}, {"sean", "chunli", "ibuki", nullptr}, {"alex", "ryu", "ken", nullptr}};
+constexpr int SoloPlace(const char *key) {
+    for (int i = 0; i < kSoloRows * kSoloColumns; i++) {
+        const char *a = kSoloGrid[i / kSoloColumns][i % kSoloColumns], *b = key;
+        while (a && *a && *a == *b) {
+            a++, b++;
+        }
+        if (a && *a == *b) {
+            return i;
+        }
+    }
+    return -1;
+}
+// The stages to pick for sparring and practice: the "stage" feature's number, and whose it is. (Q's is Dudley's again: seen in pictures)
+struct SoloStage {
+    int stage;
+    const char *name;
+};
+constexpr SoloStage kSoloStages[] = {
+    {2, "NEW YORK SUBWAY (3D)"}, {12, "NEW YORK SUBWAY, NIGHT (KEN)"}, {3, "CASTLE ROOF (RYU)"}, {4, "HONG KONG (YUN)"}, {11, "HONG KONG, RAIN (YANG)"},
+    {5, "LONDON (DUDLEY)"}, {6, "BUILDING SITE (NECRO)"}, {20, "BUILDING SITE, NIGHT (TWELVE)"}, {7, "GREEN HOUSE (HUGO)"}, {8, "FIELDS (IBUKI)"},
+    {9, "SAVANNA (ELENA)"}, {10, "HARBOR (ORO)"}, {13, "HARBOR, BRAZIL (SEAN)"}, {14, "JUNGLE RUINS (URIEN)"}, {15, "FOREST, GREEN MOON (AKUMA)"},
+    {16, "FOREST, RED MOON (SHIN AKUMA)"}, {17, "MARKET (CHUN-LI)"}, {18, "OLD HOUSE (MAKOTO)"}, {21, "STONE HEADS (REMY)"}, {1, "TEMPLE (GILL)"}, {0, "RANDOM"}};
+// The next opponent in an arcade run: one of two, the upper or the lower
+struct SoloRivals {
+    const char *key[2] = {"", ""}, *me = ""; // (solo_moves.inc's names)
+    int kind = 0;                // 0 the first stage, 1 a later one, 2 a bonus stage (nobody to choose), 3 the last
+    bool one = false;            // only one opponent: nothing to choose
+    int at = 0;                  // the one gone to
+    int page = 0, since = 999;   // frames since the page, since the other one was gone to
+    int picked = -1;             // ... since one was taken (-1: not yet)
+    int frame = 0;               // (as SoloSelect's)
+};
+// After a fight: who won, what they say, and, of a player who won, how the game itself judged the fight (docs/knowledge/GAME.md, "The winner's screen")
+struct SoloWinner {
+    const char *key = "", *loser = "";
+    bool mine = false;           // the player won
+    int marks[4] = {};           // attack, defence, technique, extras: the game's bars, about 300 full
+    int grade = -1;              // 0 G, 1 G+, 2 G++, 3 F ... (-1: none)
+    int score = 0;
+    std::string words[2];        // the two lines they say
+    int page = 0, frame = 0;     // frames since it came; the game's, counted
+};
 struct Solo {
     std::string portraits;                     // the file of portraits made from the player's game (--make-portraits)
-    bool (*selectScreen)(const SoloSelect &, uint32_t *, int, int) = nullptr; // all of character select (false: not drawn, the parts below do it)
-    bool (*versusFighters)(const SoloSelect &, uint32_t *, int, int) = nullptr; // the versus screen's two (no picture: whether it has both)
-    void (*selectGround)(const SoloSelect &, uint32_t *, int, int) = nullptr; // its backdrop, behind the game's portraits
-    void (*selectBand)(const SoloSelect &, uint32_t *, int, int) = nullptr;   // the band behind the faces
-    void (*selectWords)(const SoloSelect &, uint32_t *, int, int) = nullptr;  // everything in front
+    bool (*selectScreen)(const SoloSelect &, uint32_t *, int, int) = nullptr; // all of character select
+    bool (*rivalsScreen)(const SoloRivals &, uint32_t *, int, int) = nullptr; // the next opponent
+    bool (*winnerScreen)(const SoloWinner &, uint32_t *, int, int) = nullptr; // after a fight
     const char *title = nullptr;               // the window's name
+    bool between = false;                      // a run begun from the menu is on its way to character select: the window goes on with the menu's last picture (port/solo_ui.h, Between)
     void (*arcade)(Machine &) = nullptr;       // an arcade run, from character select
     void (*training)(Machine &) = nullptr;     // a training session, from character select
     void (*sparring)(Machine &) = nullptr;     // a match against the human-like opponent, from character select
@@ -292,14 +338,19 @@ struct Solo {
     void (*goOn)() = nullptr;                  // ... yes
     void (*stop)(Machine &) = nullptr;         // play over: the board as it was switched on
     const char *(*character)() = nullptr;      // the player's fighter, by name (nullptr: none)
-    int (*choosing)() = nullptr;               // 0 no, 1 the player's fighter, 2 their super art, 3 and 4 the other side's
+    int (*choosing)() = nullptr;               // 0 no, 1 the player's fighter, 2 their super art, 3 and 4 the other side's, 5 the first opponent
     void (*keepSound)(Machine &, const std::function<void()> &) = nullptr; // does it with the music left going on as it was
     int (*matchState)() = nullptr;             // 0 no match, 1 its beginning, 2 a round fought...
     void (*menuMusic)(Machine &, std::vector<int16_t> &) = nullptr; // a frame of the main menu's music (no game goes on then)
     void (*pauseMusic)(Machine &, std::vector<int16_t> &) = nullptr; // a frame of the paused game's sound (the game stands still)
     void (*mix)(Machine &, std::vector<int16_t> &) = nullptr; // the frame's sound, from its voices, in place of the board's mix
+    bool (*selectSilent)() = nullptr;          // character select or the next opponent is on, the game's own sound off: the menus' music plays there
+    double beat = -1;                          // how far that music has come, in pulses, one to a bar (under 0: none is heard)
+    unsigned said = 0;                         // character select's sounds that are due: a bit for each of port/solo_ui.h's Sound
     bool (*playing)() = nullptr;               // a run or a session started from the menus is on
     void (*portraitDrawn)(const char *key, const std::vector<uint32_t> &, bool face) = nullptr; // (only while they are made: port/solo_portraits.cpp)
+    bool gillOnBar = false;                    // (in that fight, once: his face is on the life bar in this frame's picture)
+    bool makingGill = false;                   // (then too: a fight he wins, until his pictures are taken: solo_screens.cpp, MakeGill)
 };
 inline Solo g_solo;
 bool TakeMenuAsk();

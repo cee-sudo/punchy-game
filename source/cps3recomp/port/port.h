@@ -56,6 +56,7 @@ struct Options {
     std::string eepromPath;    // the board's settings memory (created when missing)
     std::string moviePlay;     // input movie to replay
     std::string portraitsOut;  // --make-portraits FILE (solo_portraits.cpp)
+    std::string parts;         // --parts N/M: a copy that makes the rest (solo_parts.cpp)
     std::string sideArtOut;    // --make-side-art FOLDER: the run through game.cfg's side art moments, headless (side_art.h)
     bool sideArtHere = false;  // --make-side-art-here: the launcher's Make side art, into the saves folder's side-art/
     std::string artScanOut;    // --art-scan FOLDER: the run unseen, its candidate illustrations picked and written (art_scan.h)
@@ -131,6 +132,12 @@ struct Movie;
 void KeepPortraits();
 Movie PortraitsMovie();
 bool WritePortraits(const std::string &path, std::string &error);
+// solo: and what else is made from the player's own game: the stages' pictures, the 3D stage, Gill (solo_parts.cpp)
+struct Port;
+void StartParts(const Options &o);
+bool MakeParts(Port &p, const std::string &portraits, int which, int of, std::string &error);
+bool JoinParts(const std::string &portraits, std::string &error);
+bool PartsMade(const std::string &portraits);
 
 struct Movie {
     using Pads = std::array<uint16_t, cps3recomp::Machine::kMaxPlayers>;
@@ -352,6 +359,16 @@ struct Port {
     // solo: what the Solo Edition's menus asked for (the window's own things are the frontend's), and the match as it began,
     // kept each time one does, for Restart match
     void SoloAct(SoloMenu::Do what);
+    void SoloAhead(SoloMenu::Do what); // (the run begun behind the menu while that still moves out, and some of its way to character select gone each pass)
+    bool soloBegun = false; // (... it is)
+    // The board as it stands when character select comes, kept once for each build and way in (solo_begin?.bin beside the settings: some 600 frames of 2 ms are the way
+    // there [measured]), so that a run begins at once. Not used once the board's own memory (its scores) is another than it was then
+    int soloSettles = 0; // (put back: so many frames more unseen, until our page, and the last fighter on it, is there)
+    int soloKeeps = -1; // (the way being gone for the first time: 0 arcade, 1 training, 2 sparring)
+    std::vector<uint8_t> soloBoard; // (the board's memory as it began)
+    std::string SoloKeptPath(int way) const;
+    std::vector<uint8_t> SoloKeptMark() const;
+    void SoloKeep();
     void SoloAfterFrame();
     std::vector<uint8_t> soloMatch;
     std::vector<uint8_t> soloChoice[5]; // (character select, by whose turn it is: as it stood before the last press; SoloBack)

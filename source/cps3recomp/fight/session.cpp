@@ -4,6 +4,7 @@
 
 #include "recomp.h"
 #include "state.h"
+#include "taps.h"
 
 #include <algorithm>
 #include <utility>
@@ -306,21 +307,10 @@ fight::Frames::Move LastMove(int player) {
     return g_frames.LastMove(player);
 }
 
-namespace {
-    struct {
-        int up = 0;       // frames with no button held
-        bool on = false;  // a press let through, and still held
-    } g_onePress;
-}
-uint16_t OnePress(uint16_t held) {
-    constexpr int kUp = 12; // (a fifth of a second)
-    const bool any = held & kAllButtons;
-    const bool on = any && (g_onePress.on || g_onePress.up >= kUp);
-    if (!RunningAhead()) {
-        g_onePress.on = on;
-        g_onePress.up = any ? 0 : g_onePress.up + 1;
-    }
-    return on ? held : static_cast<uint16_t>(held & ~kAllButtons);
+uint16_t OwnTaps(uint16_t held, uint64_t frame) {
+    static Taps taps(4, 9); // (frames: as the menus' 68 and 150 ms)
+    const unsigned buttons = held & kAllButtons;
+    return static_cast<uint16_t>((held & ~kAllButtons) | (RunningAhead() ? taps.Ahead(buttons) : taps.Held(buttons, frame)));
 }
 
 void BeforeFrame(Machine &machine) {
@@ -329,10 +319,7 @@ void BeforeFrame(Machine &machine) {
         return;
     }
     if (InSession() && d.choosing && d.choosing() && d.chosen && !d.chosen(1)) {
-        if (d.chosen(0) && !g_choosingTwo && !RunningAhead()) {
-            g_onePress = {}; // (solo: the partner's choice: a press of its own, not the rest of the player's)
-        }
-        machine.players[0] = OnePress(machine.players[0]);
+        machine.players[0] = OwnTaps(machine.players[0], machine.frame);
     }
     if (InSession() && d.choosing && d.choosing() && d.chosen && d.chosen(0) && !d.chosen(1)) {
         // Player 1 has chosen: its controls choose for player 2. What was held as it chose is not passed on until let

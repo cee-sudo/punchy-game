@@ -31,6 +31,7 @@ void ScenarioHud(std::vector<HudLine> &lines);
 int WorldShift(); // widescreen.cpp
 void StageChosen(int choice);                    // stages.cpp
 void OwnStageChosen(int stage, bool inMatch);    // stages.cpp
+int SoloStageNow();                              // solo_flow.cpp
 std::vector<const char *> GuestStageNames(); // stages.cpp
 
 namespace {
@@ -591,7 +592,7 @@ void TrainingBeforeFrame(Machine &m) {
     // another game's (the choices after 3rd Strike's 21) put on by the guest stages: stages.cpp. A mode that has a stage
     // of its own to say sets it after this)
     {
-        const int stage = FeatureValue("stage");
+        const int picked = SoloStageNow(), stage = picked ? picked : FeatureValue("stage"); // (solo: the menus' own)
         if (stage > 0 && stage <= kOwnStages) {
             if (!InMatch()) {
                 SetRam8(sfiii3::kStage, static_cast<uint8_t>(stage - 1));

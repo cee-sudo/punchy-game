@@ -4,6 +4,7 @@
 // g_frameMade), for the CPU and the graphics card alike. The game's memory is not touched.
 //
 // Priorities, colour rows and places below: measured 2026-12-25 from the tile lists of those screens.
+#include "taps.h"
 #include "game.h"
 #include "raster.h"
 #include "sfiii3.h"
@@ -22,6 +23,7 @@
 #include <vector>
 
 namespace cps3recomp {
+int SongNow(); // music.cpp
 namespace {
 using native::Frame;
 using native::Tile;
@@ -142,108 +144,54 @@ void WidenDark(Frame &f, const uint8_t *textures) {
 }
 
 // ---- Character select as the Solo Edition has it ----
-// The game goes on as ever under it: its portraits and faces are its own, drawn again over a backdrop and a band of ours; its
-// banners, names, rings and super art plates are left out, and ours (port/solo_menu.cpp) say the same in their place.
+// The game goes on as ever under it; what is seen is all ours (port/solo_menu.cpp). The versus and the winner's screens are the game's own.
 // Places and priorities: measured 2026-12-25
-constexpr int kPortraitFrom = 75, kPortraitTo = 77, kClockDigits = 14, kClockWord = 70, kClockWordTwo = 69, kBackdropTwo = 76, kSelectBanner = 73;
+constexpr int kPortraitFrom = 75, kPortraitTo = 77, kClockWord = 70, kClockWordTwo = 69, kBackdropTwo = 76, kSelectBanner = 73;
 constexpr uint32_t kSelectRow[2] = {0x020154CF, 0x020154D1}, kSelectColumn[2] = {0x0201566B, 0x0201566D}; // (Grouflon's 3rd_training_lua)
-constexpr int kRingTwo = 55, kRingOne = 56; // the two rings, which the game shows every other frame while there are both
 constexpr int kFacesIn = 8;           // (the band's middle is so far left of the faces' own: measured on both selects, 2026-12-25)
-constexpr int kVersus = 15;          // the versus screen's VS
 constexpr int kFaceLeft = 259;       // the faces' leftmost tile, one player, in the wide picture
 constexpr int kColumnX = 41, kColumnY = -9, kRowX = 12, kRowY = -25; // from a face to the next column's, the next row's up
 SoloSelect g_view;
-std::vector<Tile> g_faces, g_portraits, g_vs, g_grade, g_rings[2];
-bool g_ours = false; // (the versus screen's two are drawn from the menus' own: the game has the opponent 64 lines lower than the player, and cut off there)
-double g_white = 0; // (how far the picture has gone to white: the flash as the versus screen comes)
+int g_pageAt = 0, g_pickedAt = -1, g_doneAt = -1, g_backAt = -1000; // (the frames: whose choice it is begun, their fighter taken, their super art, given back)
+void Heard(int sound) { // (port/solo_ui.h, Sound: 0 moved, 2 chosen, 4 all chosen)
+    if (g_solo.playing && g_solo.playing()) {
+        g_solo.said |= 1u << sound;
+    }
+}
+std::vector<Tile> g_faces, g_portraits;
 int g_frames = 0, g_path = -1000, g_seen = -100, g_began = 0, g_arts = -1, g_changed[2] = {}, g_facesBy = 0;
 
 const char *FaceKey(int row, int column) { // (rows from the lowest; each checked against the game's own name for it)
-    static constexpr const char *kKeys[7][3] = {{"", "yang", "ken"}, {"alex", "twelve", "hugo"}, {"sean", "makoto", "elena"}, {"ibuki", "chunli", "dudley"},
-                                                {"necro", "q", "oro"}, {"urien", "remy", "ryu"}, {"gouki", "yun", ""}};
-    return row < 7 && column < 3 ? kKeys[row][column] : "";
+    static constexpr const char *kBoard[7][3] = {{"", "yang", "ken"}, {"alex", "twelve", "hugo"}, {"sean", "makoto", "elena"}, {"ibuki", "chunli", "dudley"}, {"necro", "q", "oro"}, {"urien", "remy", "ryu"}, {"gouki", "yun", ""}};
+    return row < 7 && column < 3 ? kBoard[row][column] : "";
 }
-// Our own cursor. The game's faces are on a board of 7 rows of 3 that leans; ours are a grid (kSoloGrid), so at character select
-// the stick is kept from the game, and to go to a fighter its cursor is put beside them and moved there by one press:
+// Our own cursor. The game's faces are on a board of 7 rows of 3 that leans; ours stand otherwise, are gone to at the menus' speed
+// and with random and the hidden two (kSoloGrid), so at character select the stick is kept from the game, and to go to a fighter its cursor is put beside them and moved there by one press:
 // it does the rest as ever (the sound, the fighter loaded). Never in a fight: only while a cursor is choosing
 struct Steer {
-    int hold = 0, wait = 0, picked = 0; // (frames the stick is held, frames left alone, frames since random was chosen)
+    Steps steps{16};                    // (the stick: 16 ms a frame)
+    unsigned want = 0;                  // (its step, waiting while the cursor is on its way)
+    int wait = 0, picked = 0;           // (frames left alone, frames since random was chosen)
     uint16_t button = 0;                // (what chose it)
     int to = -1;                        // (the place it is on its way to: sent again until it is there, the game not always listening)
-    bool random = false, began = false;
+    int special = -1;                   // (the place of ours the cursor is on that the game's board has not: Gill, Shin Akuma, random)
+    uint16_t late = 0, was = 0;         // (punches tapped while the cursor was on its way: given once it is there; those held the frame before)
+    int lateFor = 0;
+    bool began = false, starts = false; // (starts: Start held)
 } g_steer[2];
-// A picture part of the way to white, where it is no longer as it was
-void Whiten(uint32_t *pixels, const std::vector<uint32_t> *was, size_t count) {
-    for (size_t i = 0; g_white > 0.02 && i < count; i++) {
-        if (!was || (*was)[i] != pixels[i]) {
-            uint32_t out = 0;
-            for (int shift = 0; shift < 24; shift += 8) {
-                const int c = static_cast<int>(pixels[i] >> shift & 0xFF);
-                out |= static_cast<uint32_t>(c + (255 - c) * g_white) << shift;
-            }
-            pixels[i] = out;
-        }
-    }
-}
-// The fighters' portraits with a clean edge. (They were drawn for the board's orange backdrop, with a ragged pale edge to suit
-// it: on ours each gets an even dark line, with the edge's single bumps off and its single notches filled.) `back`: the picture
-// without them, or none
-std::vector<uint32_t> g_back;
-void CleanEdges(uint32_t *pixels, int width, int height, const uint16_t *colours, const uint8_t *textures, const uint32_t *back) {
-    static std::vector<uint32_t> shape[2];
-    static std::vector<uint8_t> in, was;
-    const size_t dots = static_cast<size_t>(width) * height;
-    uint32_t dark = 0x04030A;
-    Whiten(&dark, nullptr, 1);
-    for (int which = 0; which < 2; which++) { // (each on its own: where they meet, both keep their edge)
-        shape[which].assign(dots, 0);
-        for (const Tile &t : g_portraits) {
-            if (t.producer == which) {
-                native::DrawTile(t, textures, colours, shape[which].data(), width, height, 0, 0, 256, 1);
-            }
-        }
-    }
-    for (int which = 0; which < 2; which++) {
-        in.assign(dots, 0);
-        for (size_t i = 0; i < dots; i++) {
-            in[i] = shape[which][i] != 0;
-        }
-        const auto at = [&](const std::vector<uint8_t> &m, int x, int y) { // (past the picture's ends it goes on)
-            return m[static_cast<size_t>(std::clamp(y, 0, height - 1)) * width + std::clamp(x, 0, width - 1)] != 0;
-        };
-        const auto round = [&](const std::vector<uint8_t> &m, int x, int y) {
-            return at(m, x - 1, y) + at(m, x + 1, y) + at(m, x, y - 1) + at(m, x, y + 1);
-        };
-        // (which of the two is in front here: the later one in the list)
-        const bool front = !g_portraits.empty() && (g_portraits.back().producer != 0) == (which == 1);
-        const auto hidden = [&](size_t i) { return !front && shape[1 - which][i]; };
-        if (back) {
-            for (int pass = 0; pass < 2; pass++) {
-                was = in;
-                for (int y = 0; y < height; y++) {
-                    for (int x = 0; x < width; x++) {
-                        const size_t i = static_cast<size_t>(y) * width + x;
-                        const int near = round(was, x, y);
-                        if (was[i] && near <= 1) {
-                            in[i] = 0;
-                            pixels[i] = hidden(i) || shape[1 - which][i] ? pixels[i] : back[i];
-                        } else if (!was[i] && near >= 3) {
-                            in[i] = 1;
-                            pixels[i] = hidden(i) ? pixels[i] : dark;
-                        }
-                    }
-                }
-            }
-        }
-        for (int y = 0; y < height; y++) {
-            for (int x = 0; x < width; x++) {
-                const size_t i = static_cast<size_t>(y) * width + x;
-                if (in[i] && !hidden(i) && round(in, x, y) < 4) {
-                    pixels[i] = dark;
-                }
-            }
-        }
-    }
+// The super arts, the same way: the game's own cursor goes round them slowly and hears nothing meanwhile. Ours is put where the stick
+// says at once, by the game's own number of it; the punch that takes it is the game's as ever
+struct SteerArt {
+    Steps steps{16};
+    int at = -1;                 // (the one gone to; -1: where the game has it)
+    unsigned want = 0;           // (a press that waits until the step before it has come in)
+    uint16_t late = 0, was = 0;  // (punches tapped as the arts come in: given once they are there)
+    int lateFor = 0;
+    bool on = false;
+} g_steerArt[2];
+int g_secret[2] = {-1, -1}; // (chosen: Gill or Shin Akuma, by the game's number)
+int SecretPlace(int p) { // (its place in our grid)
+    return g_secret[p] ? kSoloShin : kSoloGill;
 }
 // (--make-portraits, port/solo_portraits.cpp: each fighter's portrait as the cursor rests on it, for our own screens: 512 x 288 pixels,
 // the screen's at 64, 32, nothing where it is not)
@@ -277,143 +225,22 @@ void KeepPortrait(const uint16_t *colours, const uint8_t *textures) {
             }
         }
     }
-    std::vector<uint32_t> out(512 * 288, 0);
+    std::vector<uint32_t> out(512 * 288, 0x01FF00FF); // (nothing there: black is a colour of theirs, Oro's hair is full of it)
     for (const Tile &t : g_portraits) {
         if (!t.producer) {
             native::DrawTile(t, textures, colours, out.data(), 512, 288, 64, 32, 256, 0);
         }
     }
+    for (uint32_t &c : out) {
+        c = c == 0x01FF00FF ? 0 : c | 0xFF000000u;
+    }
     g_solo.portraitDrawn(g_view.side[0].key, out, false);
 }
-bool g_whole = false; // (character select is all our own: SelectOver)
-void SelectUnder(uint32_t *pixels, int width, int height, const uint16_t *colours, const uint8_t *textures) {
-    if (g_whole && !g_solo.portraitDrawn && !g_view.versus && g_view.winner < 0) { // (all of it is drawn over this)
-        return;
-    }
-    g_solo.selectGround(g_view, pixels, width, height);
-    g_white = 0;
-    static bool flashed = false; // (the versus screen shows for some frames before its flash begins: white from the first one here)
-    flashed = g_view.versus && (flashed || g_view.side[0].since > 12);
-    if (g_view.versus && !g_portraits.empty()) { // (the game's own flash is in its colours: the darkest of a portrait's tells how far it is)
-        int darkest = 31;
-        for (const Tile &t : g_portraits) {
-            for (int i = 0; i < 256; i += 3) {
-                if (const uint8_t texel = textures[t.source + i]) {
-                    const uint16_t c = colours[(t.base | texel) & 0x1FFFF];
-                    darkest = std::min({darkest, c & 31, c >> 5 & 31, c >> 10 & 31});
-                }
-            }
-        }
-        g_white = std::clamp((darkest - 1) / 30.0, 0.0, 1.0);
-        flashed = flashed || g_white > 0.9;
-        g_white = flashed ? g_white : 1;
-        if (g_ours) {
-            g_solo.versusFighters(g_view, pixels, width, height);
-        }
-        Whiten(pixels, nullptr, static_cast<size_t>(width) * height);
-    }
-    uint32_t shape = 0x030A8A, blue = 0x6E3C16; // (the player's red, the opponent's blue)
-    Whiten(&shape, nullptr, 1);
-    Whiten(&blue, nullptr, 1);
-    for (const Tile &t : g_portraits) { // (each fighter's shape again behind it, to the right)
-        if (g_view.versus && g_ours) {
-            break;
-        }
-        native::DrawTile(t, textures, colours, pixels, width, height, 9, 0, 256, t.producer ? blue : shape);
-    }
-    g_back.assign(pixels, pixels + static_cast<size_t>(width) * height);
+void SelectUnder(uint32_t *, int, int, const uint16_t *colours, const uint8_t *textures) {
     KeepPortrait(colours, textures);
 }
-void SelectOver(uint32_t *pixels, int width, int height, const uint16_t *colours, const uint8_t *textures) {
-    g_whole = !g_view.versus && g_view.winner < 0 && g_solo.selectScreen && g_solo.selectScreen(g_view, pixels, width, height);
-    if (g_whole) {
-        return;
-    }
-    if (!g_view.versus || !g_ours) {
-        CleanEdges(pixels, width, height, colours, textures, g_back.data());
-    }
-    g_solo.selectBand(g_view, pixels, width, height);
-    if (!g_faces.empty()) {
-        static std::vector<uint32_t> bright;
-        bright.assign(pixels, pixels + static_cast<size_t>(width) * height);
-        for (const Tile &t : g_faces) {
-            native::DrawTile(t, textures, colours, pixels, width, height, g_facesBy, 0, 190, 0);
-            native::DrawTile(t, textures, colours, bright.data(), width, height, g_facesBy, 0, 256, 0);
-        }
-        // The game's own ring round the one chosen, in our gold: from its light's darkest to its brightest. What is inside it is lit
-        static std::vector<uint32_t> ring;
-        for (int which = 0; which < 2; which++) {
-            if (g_view.side[which].state != 2) {
-                continue;
-            }
-            ring.assign(static_cast<size_t>(width) * height, 0);
-            for (const Tile &t : g_rings[which]) {
-                native::DrawTile(t, textures, colours, ring.data(), width, height, g_facesBy, 0, 256, 0);
-            }
-            for (int y = 0; y < height; y++) {
-                const uint32_t *line = ring.data() + static_cast<size_t>(y) * width;
-                uint32_t *out = pixels + static_cast<size_t>(y) * width;
-                int from = 0, to = width - 1;
-                while (from < width && !line[from]) {
-                    from++;
-                }
-                while (to > from && !line[to]) {
-                    to--;
-                }
-                for (int x = from; x <= to; x++) {
-                    out[x] = bright[static_cast<size_t>(y) * width + x];
-                    if (const uint32_t c = line[x]) {
-                        const int light = static_cast<int>((c & 0xFF) + (c >> 8 & 0xFF) + (c >> 16 & 0xFF)) / 3;
-                        out[x] = which ? (light < 45 ? 0xA8602A : light < 70 ? 0xC68A50 : light < 95 ? 0xCBAA88 : light < 120 ? 0xDCD0C4 : 0xFFFFFF) : light < 45 ? 0x0668E0 : light < 85 ? 0x0898F4 : light < 125 ? 0x08C3FB : light < 160 ? 0x6CD8FB : 0xD0F8FF;
-                    }
-                }
-            }
-        }
-    }
-    static std::vector<uint32_t> was;
-    was.assign(pixels, pixels + static_cast<size_t>(width) * height);
-    g_solo.selectWords(g_view, pixels, width, height);
-    Whiten(pixels, &was, was.size());
-    for (const Tile &t : g_vs) {
-        native::DrawTile(t, textures, colours, pixels, width, height, 0, 0, 256, 0);
-    }
-}
-// The winner's screen: the portrait over our backdrop, our words, and the game's own of the winner over them
-void WinnerOver(uint32_t *pixels, int width, int height, const uint16_t *colours, const uint8_t *textures) {
-    CleanEdges(pixels, width, height, colours, textures, g_back.data());
-    if (g_solo.sparringOn && g_solo.sparringOn()) { // (only the winner: the page after the match comes in beside them, and says the rest)
-        return;
-    }
-    g_solo.selectWords(g_view, pixels, width, height);
-    for (const Tile &t : g_vs) {
-        native::DrawTile(t, textures, colours, pixels, width, height, 0, 0, 256, 0);
-    }
-    if (g_view.age < 30) {
-        return;
-    }
-    // The player's grade, the game's own, at the top left in our colours: silver, gold bars, red for its purple and green
-    constexpr int kUp = -66, kTop = 97 + kUp, kEnd = 263; // (its top line, and the end of the ring round the letter)
-    static std::vector<uint32_t> grade;
-    grade.assign(static_cast<size_t>(width) * height, 0);
-    for (const Tile &t : g_grade) {
-        native::DrawTile(t, textures, colours, grade.data(), width, height, 0, kUp, 256, 0);
-    }
-    const auto between = [](int amount, int from, int to) { return static_cast<uint32_t>(from + (to - from) * amount / 255); };
-    for (size_t i = static_cast<size_t>(kTop) * width; i < grade.size(); i++) {
-        if (const uint32_t c = grade[i] & 0xFFFFFF; c && i % width < kEnd) {
-            const int r = static_cast<int>(c & 255), g = static_cast<int>(c >> 8 & 255), b = static_cast<int>(c >> 16);
-            if (b > r + 40) { // (purple, to white through the letter's edge)
-                pixels[i] = between(g, 200 * b / 248, 250) | between(g, 16, 246) << 8 | between(g, 4, 244) << 16;
-            } else if (r > b + 100) {
-                pixels[i] = 0x08C3FB;
-            } else { // (green, to white)
-                pixels[i] = between(r, 120, 250) | between(r, 8, 246) << 8 | between(r, 4, 244) << 16;
-            }
-        }
-    }
-}
-void Ground(uint32_t *pixels, int width, int height, const uint16_t *, const uint8_t *) {
-    g_solo.selectGround(g_view, pixels, width, height);
+void SelectOver(uint32_t *pixels, int width, int height, const uint16_t *, const uint8_t *) {
+    g_solo.selectScreen(g_view, pixels, width, height);
 }
 const char *ChosenKey(int number) { // (kChosen's numbers)
     static constexpr const char *kKeys[] = {"gill", "alex", "ryu", "yun", "dudley", "necro", "hugo", "ibuki", "elena", "oro", "yang", "ken", "sean", "urien", "gouki", "gouki", "chunli", "makoto", "q", "twelve", "remy"};
@@ -427,25 +254,6 @@ void Result(std::string &me, std::string &them, int &won, int &lost) {
     g_solo.result = Result;
     return true;
 }();
-// The next opponent's pink bar and blue diamonds in our menus' colours. (Their flat colours, 0x3000F8 and 0xF89000
-// blue first, with the four the chosen diamond's edge runs through, are in nothing else on that screen but a few dots: measured 2026-12-25)
-void NextOver(uint32_t *pixels, int width, int height, const uint16_t *colours, const uint8_t *textures) {
-    g_white = 0;
-    for (int y = 28; y < std::min(height, 198); y++) {
-        const int in = y - 97; // (the bar: 32 lines from 97)
-        const uint32_t bar = 0x020FC4, diamond = y % 104 < 62 ? 0x9C5725 : 0x824618;
-        for (uint32_t *p = pixels + static_cast<size_t>(y) * width, *end = p + width; p < end; p++) {
-            switch (*p & 0xFFFFFF) {
-                case 0x3000F8: *p = in >= 0 && in < 32 ? bar : *p; break;
-                case 0xF89000: *p = diamond; break;
-                case 0xF89800: *p = 0xC68A50; break;
-                case 0xF8A800: *p = 0xCBAA88; break;
-                case 0xF8C000: *p = 0xDCD0C4; break;
-                case 0xF8F000: *p = 0xFAF6F4; break;
-            }
-        }
-    }
-}
 // No clock outside the fights: the game's own count (select, the super arts, the next opponent) held where it stands, so that
 // nothing is ever chosen for the player. It is one number in two digits, taken down by one each second (measured 2026-12-25)
 constexpr uint32_t kSelectClock = 0x020154FB;
@@ -461,7 +269,7 @@ void HoldClock() {
 }
 // Whether the frame is character select's, and so made ours
 bool Select(Frame &f) {
-    if (!g_solo.selectGround) {
+    if (!g_solo.selectScreen) {
         return false;
     }
     const auto state = [](int p) { return static_cast<int>(Ram8(sfiii3::kSelectState[p])); };
@@ -479,12 +287,12 @@ bool Select(Frame &f) {
             faces = priority == kFaces ? std::min(faces, f.tiles[i].sx) : faces;
         }
     }
-    if (static const bool told = getenv("SOLO_SCREENS_LOG") != nullptr; told && g_frames % 20 == 0) { // (the checks: what the screen is made of)
+    if (static const bool told = getenv("SOLO_SCREENS_LOG") != nullptr; told && g_frames % std::max(1, atoi(getenv("SOLO_SCREENS_LOG"))) == 0) { // (the checks: what the screen is made of)
         std::map<int, int> had;
         for (size_t i = 0; i < f.tiles.size(); i++) {
             had[f.tileFrom[i] == Frame::kFromObject ? f.tilePriority[i] : 84] += f.tiles[i].sx < f.tiles[i].ex;
         }
-        fprintf(stderr, "screen %d: match %d step %d, choosing %d %d:", g_frames, g_state, g_step, state(0), state(1));
+        fprintf(stderr, "screen %d: match %d step %d, choosing %d %d, rival %d.%d of %d %d at %d %02x:", g_frames, g_state, g_step, state(0), state(1), Ram8(0x02016CF4), Ram8(0x02016CF5), Ram8(0x02016CF8), Ram8(0x02016CF9), Ram8(0x02016CFE), Ram8(0x02016CFC));
         for (const auto &[priority, count] : had) {
             fprintf(stderr, " %d", count ? priority : -priority);
         }
@@ -494,27 +302,9 @@ bool Select(Frame &f) {
     if (choosing || next) {
         g_path = g_frames;
     }
-    if (next && !second && !choosing && state(0) == 5) { // (the next opponent, over our backdrop: the rest is the game's)
-        native::g_pictures.under = Ground;
-        native::g_pictures.over = NextOver;
-        for (size_t i = 0; i < f.tiles.size(); i++) {
-            if (f.tileFrom[i] != Frame::kFromObject || f.tilePriority[i] == kFaces || f.tilePriority[i] == 34 || f.tilePriority[i] == 35 || (f.tilePriority[i] <= kClockDigits + 4 && f.tiles[i].sy >= 184)) { // (the last: its clock, at the foot)
-                f.tiles[i].ex = f.tiles[i].sx = 0;
-            }
-        }
-        return false;
-    }
     const bool versus = !choosing && !clock && first && second && g_frames - g_path < 60;
-    if (g_view.versus && !versus && g_ours && g_frames - g_seen <= 6) { // (leaving, it is taken apart for some frames as the wipe begins: ours as it was)
-        for (Tile &t : f.tiles) {
-            t.ex = t.sx = 0;
-        }
-        native::g_pictures.under = SelectUnder;
-        native::g_pictures.over = SelectOver;
-        return true;
-    }
     const bool leaving = clock && g_frames - g_path < 60 && (banner || state(1) == 5) && (state(0) == 5 || state(1) == 5);
-    if (!versus && !choosing && !leaving) {
+    if (!choosing && !leaving && !versus) {
         return false;
     }
     g_path = g_frames;
@@ -522,31 +312,57 @@ bool Select(Frame &f) {
         g_began = g_frames;
         g_view = {};
         g_arts = -1;
+        g_pageAt = g_frames, g_pickedAt = g_doneAt = -1, g_backAt = -1000;
+        if (state(0) == 3 || state(0) == 4) { // (come back from the first opponent: the fighter is long chosen)
+            g_pageAt = g_frames - 100, g_pickedAt = g_frames - 30;
+        }
+    }
+    if (FastForward()) { // (on the way there, unseen: sparring and practice are 80 frames into it before anyone sees it [measured]; the page comes in when it is seen)
+        g_began = g_pageAt = g_frames;
     }
     g_seen = g_frames;
-    g_view.age = g_frames - g_began;
+    g_view.age = g_frames - g_began, g_view.frame = g_frames;
     g_view.two = state(1) >= 1 || versus;
     if (versus != g_view.versus) {
         g_changed[0] = g_changed[1] = g_frames;
     }
     g_view.versus = versus;
-    g_view.winner = -1;
     bool arts = false;
     for (int p = 0; p < 2; p++) {
         auto &side = g_view.side[p];
         const int row = Ram8(kSelectRow[p]), column = Ram8(kSelectColumn[p]), art = std::min<int>(Ram8(versus ? sfiii3::kArt[p] : sfiii3::kSelectArt[p]), 2);
-        const char *key = versus ? ChosenKey(Ram8(sfiii3::kChosen[p])) : FaceKey(row, column);
+        const char *key = versus ? g_secret[p] == 15 ? "shin" : ChosenKey(Ram8(sfiii3::kChosen[p])) : g_steer[p].special >= 0 ? kSoloGrid[g_steer[p].special / kSoloColumns][g_steer[p].special % kSoloColumns] :
+                          state(p) >= 3 && g_secret[p] >= 0 ? kSoloGrid[SecretPlace(p) / kSoloColumns][SecretPlace(p) % kSoloColumns] : FaceKey(row, column);
         const int now = versus ? 5 : state(p);
         if (key != side.key || art != side.art || (now >= 3) != (side.state >= 3)) {
             g_changed[p] = g_frames;
         }
-        side.random = now == 2 && g_steer[p].random;
+        side.random = now == 2 && g_steer[p].special == kSoloRandom;
         side.state = now, side.key = key, side.art = art, side.since = g_frames - g_changed[p];
         arts |= side.state == 3 || side.state == 4;
         // (its face: from the lowest row's leftmost, one row up being kFaceLeft)
         side.faceX = column * kColumnX + (row - 1) * kRowX + 21;
         side.faceY = (g_view.two ? 154 : 138) + column * kColumnY + (row - 1) * kRowY + 14;
     }
+    // (whose page: the other side's once the player's super art has blinked, 24 frames)
+    const int turn = g_view.two && state(0) >= 5 && (g_view.turn == 1 || (g_doneAt >= 0 && g_frames - g_doneAt >= 24)) ? 1 : 0, mine = state(turn);
+    if (turn != g_view.turn) {
+        g_view.turn = turn, g_pageAt = g_frames, g_pickedAt = g_doneAt = -1, g_backAt = -1000;
+    }
+    if (mine >= 3 && g_pickedAt < 0) {
+        g_pickedAt = g_frames;
+        Heard(2);
+    } else if (mine < 3 && g_pickedAt >= 0) {
+        g_pickedAt = -1, g_backAt = g_frames;
+    }
+    if (mine >= 5 && g_doneAt < 0) {
+        g_doneAt = g_frames;
+        Heard(4);
+    } else if (mine < 5) {
+        g_doneAt = -1;
+    }
+    g_view.page = g_frames - g_pageAt, g_view.back = g_frames - g_backAt;
+    g_view.picked = g_pickedAt < 0 ? -1 : g_frames - g_pickedAt, g_view.done = g_doneAt < 0 ? -1 : g_frames - g_doneAt;
     g_arts = arts ? (g_arts < 0 ? g_frames : g_arts) : -1;
     g_view.artAge = arts ? g_frames - g_arts : 0;
     // The faces: ours come in from the right, and stand further right with one player, who needs no room for another there
@@ -560,22 +376,8 @@ bool Select(Frame &f) {
     for (auto &side : g_view.side) {
         side.faceX += g_view.left;
     }
-    g_ours = versus && g_solo.versusFighters && g_solo.versusFighters(g_view, nullptr, f.width, 224);
     g_faces.clear();
     g_portraits.clear();
-    g_vs.clear();
-    for (int which = 0; which < 2; which++) {
-        const int ring = which ? kRingTwo : kRingOne;
-        const auto its = [&](size_t i) { return f.tileFrom[i] == Frame::kFromObject && f.tilePriority[i] == ring && f.tiles[i].sx < f.tiles[i].ex; };
-        for (size_t i = 0, any = 0; i < f.tiles.size(); i++) {
-            if (its(i)) {
-                if (!any++) {
-                    g_rings[which].clear();
-                }
-                g_rings[which].push_back(f.tiles[i]);
-            }
-        }
-    }
     for (size_t i = 0; i < f.tiles.size(); i++) {
         Tile &t = f.tiles[i];
         const int priority = f.tileFrom[i] == Frame::kFromObject ? f.tilePriority[i] : -1;
@@ -584,13 +386,7 @@ bool Select(Frame &f) {
                 g_portraits.push_back(t);
                 g_portraits.back().producer = priority == kPortraitFrom;
             }
-            if (g_ours) {
-                t.ex = t.sx = 0;
-            }
         } else {
-            if (priority == kVersus && versus && t.sx < t.ex) {
-                g_vs.push_back(t);
-            }
             if (priority == kFaces && !versus && g_view.faces && t.sx < t.ex) {
                 g_faces.push_back(t);
             }
@@ -602,59 +398,207 @@ bool Select(Frame &f) {
     return true;
 }
 
-// Whether the frame is the winner's screen, and so made ours. (Its name 66 with its shadow 67, WINNER and the line 68, what the
-// winner says 35 over a shade 70, the portrait 72: measured 2026-12-25)
+// ---- The next opponent (FIRST STAGE, NEXT STAGE) as the Solo Edition has it ----
+// Where the game keeps it (measured 2026-12-28 from its memory, frame by frame: docs/knowledge/GAME.md): its step (1 coming in,
+// 2 choosing, 3 on to the versus; 7 to 9 a bonus stage; 4 as 3 with one opponent), the upper and the lower opponent, the one its cursor is on (1, 2), and 0x81 once one is taken
+constexpr uint32_t kRivalStep = 0x02016CF4, kRivals = 0x02016CF8, kRivalCursor = 0x02016CFE, kRivalTaken = 0x02016CFC;
+SoloRivals g_rivals;
+int g_rivalsAt = 0, g_rivalsSeen = -100, g_rivalMoved = -1000, g_rivalPicked = -1;
+bool RivalsOn() {
+    return g_rivalsSeen >= 0 && g_frames - g_rivalsSeen <= 3;
+}
+void RivalsOver(uint32_t *pixels, int width, int height, const uint16_t *, const uint8_t *) {
+    g_solo.rivalsScreen(g_rivals, pixels, width, height);
+}
+bool Rivals(Frame &f) {
+    const int step = Ram8(kRivalStep);
+    if (!g_solo.rivalsScreen || !(g_solo.playing && g_solo.playing()) || !((step >= 1 && step <= 4) || step == 7 || step == 8)) {
+        return false;
+    }
+    bool shade = false; // (the game's own page is there: its dark over everything behind)
+    for (size_t i = 0; i < f.tiles.size() && !shade; i++) {
+        shade = f.tileFrom[i] == Frame::kFromObject && f.tilePriority[i] == kShade && f.tiles[i].sx < f.tiles[i].ex;
+    }
+    if (!shade || ((step == 3 || step == 4) && !RivalsOn())) { // (step 3 stays from the one before while the winner's screen shows)
+        return false;
+    }
+    if (!RivalsOn()) {
+        g_rivals = {};
+        g_rivalsAt = g_frames, g_rivalMoved = -1000, g_rivalPicked = -1;
+        g_rivals.kind = step >= 7 ? 2 : g_state == 0 ? 0 : 1;
+        g_rivals.me = g_secret[0] == 15 ? "shin" : ChosenKey(Ram8(sfiii3::kChosen[0]));
+        g_rivals.at = std::clamp<int>(Ram8(kRivalCursor), 1, 2) - 1;
+    }
+    g_rivalsSeen = g_path = g_frames;
+    for (int i = 0; i < 2 && g_rivals.kind != 2; i++) {
+        g_rivals.key[i] = ChosenKey(Ram8(kRivals + i));
+    }
+    g_rivals.one = g_rivals.kind != 2 && Ram8(kRivals) == Ram8(kRivals + 1); // (the run's last two: the same one twice, 0x01 and not 0x81 when it goes on)
+    g_rivals.kind = g_rivals.one && Ram8(kRivals) == 0 ? 3 : g_rivals.kind;
+    g_rivals.frame = g_frames;
+    g_rivals.page = g_frames - g_rivalsAt, g_rivals.since = g_frames - g_rivalMoved;
+    if (g_rivalPicked < 0 && step <= 3 && Ram8(kRivalTaken) == 0x81) { // (taken without us)
+        g_rivalPicked = g_frames;
+    }
+    g_rivals.picked = g_rivalPicked < 0 ? -1 : g_frames - g_rivalPicked;
+    for (Tile &t : f.tiles) {
+        t.ex = t.sx = 0;
+    }
+    native::g_pictures.under = [](uint32_t *, int, int, const uint16_t *, const uint8_t *) {}; // (without one the picture is not drawn where ours can be put on it)
+    native::g_pictures.over = RivalsOver;
+    return true;
+}
+// ---- After a fight (docs/knowledge/GAME.md, "The winner's screen"; measured 2026-12-28) ----
+SoloWinner g_winner;
+int g_winnerAt = 0, g_winnerSeen = -100;
+void WinnerOver(uint32_t *pixels, int width, int height, const uint16_t *, const uint8_t *) {
+    g_solo.winnerScreen(g_winner, pixels, width, height);
+}
 bool Winner(Frame &f) {
-    constexpr int kGradeFrom = 57, kGradeTo = 60, kWords = 68, kName = 66, kSays = 35, kItsPortrait = 72, kLast = 74;
-    if (!g_solo.selectWords || g_state != kMatchOver || Ram16(kGameStep) == kAsksContinue) {
+    static const bool old = getenv("SOLO_OLD_WINNER") != nullptr; // (the checks: the game's own)
+    const int run = Ram16(kGameStep);
+    const bool here = g_step == 1 || (run == kAsksContinue && g_frames - g_winnerSeen <= 3) || (g_frames - g_winnerSeen <= 3 && g_frames - g_winnerAt < 600 && run != kAsksContinue && g_step == 2);
+    // (making the portraits, SOLO_KEEP_WINNER=FILE: the winner's own picture, 512 x 288 of 32 bits; Gill's is seen nowhere else: assets/solo/ui/gill.py)
+    if (static const char *const keep = getenv("SOLO_KEEP_WINNER"); keep && here) {
+        static const int priority = atoi(getenv("SOLO_KEEP_PRIORITY"));
+        g_portraits.clear();
+        for (size_t i = 0; i < f.tiles.size(); i++) {
+            if (f.tileFrom[i] == Frame::kFromObject && f.tilePriority[i] == priority && f.tiles[i].sx < f.tiles[i].ex) {
+                g_portraits.push_back(f.tiles[i]);
+            }
+        }
+        native::g_pictures.over = [](uint32_t *, int, int, const uint16_t *colours, const uint8_t *textures) {
+            std::vector<uint32_t> out(512 * 288, 0);
+            for (const Tile &t : g_portraits) {
+                native::DrawTile(t, textures, colours, out.data(), 512, 288, 0, 32, 256, 0);
+            }
+            if (FILE *file = g_portraits.size() > 20 ? fopen(keep, "wb") : nullptr) {
+                fwrite(out.data(), 4, out.size(), file);
+                fclose(file);
+            }
+        };
+        native::g_pictures.under = [](uint32_t *, int, int, const uint16_t *, const uint8_t *) {};
+        return true;
+    }
+    if (old || !g_solo.winnerScreen || !(g_solo.playing && g_solo.playing()) || !here) {
         return false;
     }
-    bool over = false, portrait = false, grade = false; // (over: a red band is on it, it is another screen's)
-    for (size_t i = 0; i < f.tiles.size(); i++) {
-        if (f.tileFrom[i] == Frame::kFromObject && f.tiles[i].sx < f.tiles[i].ex) {
-            over |= f.tilePriority[i] == kStageBanner;
-            grade |= f.tilePriority[i] == kWords && f.tiles[i].sy < 100;
-            portrait |= f.tilePriority[i] == kItsPortrait;
+    if (g_frames - g_winnerSeen > 3) {
+        bool drawn = false; // (the black after the fight lifts as their picture is there: priority 72, measured 2026-12-28)
+        for (size_t i = 0; i < f.tiles.size() && !drawn; i++) {
+            drawn = f.tileFrom[i] == Frame::kFromObject && f.tilePriority[i] == 72 && f.tiles[i].sx < f.tiles[i].ex;
+        }
+        if (!drawn) {
+            return false;
+        }
+        g_winner = {};
+        g_winnerAt = g_frames;
+        const int won = Ram8(sfiii3::kRoundsWon[0]), lost = Ram8(sfiii3::kRoundsWon[1]), who = won >= lost ? 0 : 1;
+        g_winner.mine = !who;
+        g_winner.key = g_secret[who] == 15 ? "shin" : ChosenKey(Ram8(sfiii3::kChosen[who]));
+        g_winner.loser = g_secret[!who] == 15 ? "shin" : ChosenKey(Ram8(sfiii3::kChosen[!who]));
+    }
+    g_winnerSeen = g_frames; // (g_path not: character select would be taken for on again)
+    g_winner.page = g_frames - g_winnerAt, g_winner.frame = g_frames;
+    if (g_winner.mine && !(g_solo.sparringOn && g_solo.sparringOn())) {
+        static constexpr uint32_t kMarks[4] = {0x02010C4C, 0x02010C4E, 0x02010C50, 0x02010C52}, kGrade = 0x02010C90, kScore = 0x0201139C;
+        for (int i = 0; i < 4; i++) {
+            g_winner.marks[i] = Ram16(kMarks[i]);
+        }
+        g_winner.grade = Ram16(kGrade);
+        g_winner.score = Ram16(kScore) << 16 | Ram16(kScore + 2);
+    }
+    // What they say: how many letters, then for each its place across, its line (0, or 0xFFF0) and its picture's number
+    // (0x02041DCC after a win, 0x020325CC after a loss, perhaps elsewhere too: found by how it looks)
+    static uint32_t kSaid = 0x02041DCC;
+    const auto said = [](uint32_t at) {
+        const int n = Ram16(at);
+        bool good = n > 4 && n < 100;
+        for (int i = 0; i < n && good; i++) {
+            const uint32_t one = at + 2 + static_cast<uint32_t>(i) * 8;
+            const int line = Ram16(one + 2), code = Ram16(one + 6);
+            good = (line == 0 || line == 0xFFF0) && Ram16(one + 4) == 0 && code >= 0xB500 && code < 0xB700;
+        }
+        return good;
+    };
+    bool there = said(kSaid);
+    for (uint32_t at = 0x02028000; !there && g_winner.words[0].empty() && at < 0x02058000; at += 2) {
+        if (said(at)) {
+            kSaid = at, there = true;
         }
     }
-    if (over || !portrait) {
-        return false;
-    }
-    if (g_view.winner < 0 || g_frames - g_seen > 20) {
-        g_view = {};
-        g_view.winner = Ram8(sfiii3::kRoundsWon[1]) > Ram8(sfiii3::kRoundsWon[0]);
-        g_view.side[g_view.winner].key = ChosenKey(Ram8(sfiii3::kChosen[g_view.winner]));
-        g_began = g_frames;
-    }
-    g_seen = g_frames;
-    g_view.age = g_frames - g_began;
-    g_portraits.clear();
-    g_vs.clear();
-    g_grade.clear();
-    for (size_t i = 0; i < f.tiles.size(); i++) {
-        Tile &t = f.tiles[i];
-        const int priority = f.tileFrom[i] == Frame::kFromObject ? f.tilePriority[i] : kBackground;
-        // (the grade's frame: the lines of tiles from 90 to 153, without WINNER above and the long line to the right)
-        if (t.sx < t.ex && ((priority >= kGradeFrom && priority <= kGradeTo) || (grade && priority == kWords && t.mode == 0 && t.sy >= 88 && t.sy < 152 && t.sx < 264))) {
-            g_grade.push_back(t);
+    if (const int n = there ? Ram16(kSaid) : 0; n > 0) {
+        std::array<std::vector<std::pair<int, char>>, 2> lines;
+        for (int i = 0; i < n; i++) {
+            const uint32_t at = kSaid + 2 + static_cast<uint32_t>(i) * 8;
+            const int code = Ram16(at + 6), line = Ram16(at + 2) ? 1 : 0;
+            const char c = code >= 0xB5A8 && code <= 0xB5C1 ? static_cast<char>('a' + code - 0xB5A8) : code >= 0xB5C8 && code <= 0xB5E1 ? static_cast<char>('A' + code - 0xB5C8) :
+                           code >= 0xB577 && code <= 0xB580 ? static_cast<char>('0' + code - 0xB577) : code == 0xB5C2 ? '!' : code == 0xB5C3 ? '?' : code == 0xB5C4 ? '.' : code == 0xB5C5 ? ',' : code == 0xB5C7 ? '\'' : 0;
+            if (!c && getenv("SOLO_TOLD")) {
+                fprintf(stderr, "winner: letter %04X not known\n", code);
+            }
+            lines[static_cast<size_t>(line)].push_back({static_cast<int16_t>(Ram16(at)), c ? c : ' '});
         }
-        if (priority == kItsPortrait && t.sx < t.ex) {
-            g_portraits.push_back(t);
-            g_portraits.back().producer = g_view.winner == 1;
-        } else if (priority == kSays && t.sx < t.ex) {
-            g_vs.push_back(t);
-            t.ex = t.sx = 0;
-        } else if (priority > kLast || (priority >= kGradeFrom && priority < kItsPortrait)) {
-            t.ex = t.sx = 0;
+        for (size_t l = 0; l < 2; l++) {
+            std::string &out = g_winner.words[l];
+            out.clear();
+            for (size_t i = 0; i < lines[l].size(); i++) {
+                const int gap = i ? (lines[l][i].first - lines[l][i - 1].first) & 0xFF : 8;
+                out += gap > 12 ? " " : "";
+                out += lines[l][i].second;
+            }
         }
     }
-    native::g_pictures.under = SelectUnder;
+    for (Tile &t : f.tiles) {
+        t.ex = t.sx = 0;
+    }
+    native::g_pictures.under = [](uint32_t *, int, int, const uint16_t *, const uint8_t *) {};
     native::g_pictures.over = WinnerOver;
     return true;
 }
+// The stick and the buttons there: ours. Its cursor is put where ours is, and the punch that takes the opponent is given once it
+// listens (a later stage's page listens only some 170 frames after it comes)
+void SteerRivals(Machine &m) {
+    static uint16_t was = 0;
+    static int given = 0;
+    if (!RivalsOn() || g_rivals.kind == 2) {
+        was = 0xFFFF, given = 0;
+        return;
+    }
+    uint16_t &held = m.players[0];
+    const uint16_t pressed = held & ~was;
+    was = held;
+    held &= static_cast<uint16_t>(~(0x3FF | kStart));
+    if (g_rivals.one) {
+        return;
+    }
+    if (g_rivals.page >= 44 && g_rivalPicked < 0) { // (nothing faster than it moves: the user)
+        if ((pressed & (kUp | kDown)) && g_rivals.since >= 6) {
+            const int to = pressed & kDown ? 1 : 0;
+            if (to != g_rivals.at) {
+                g_rivals.at = to, g_rivalMoved = g_frames;
+                Heard(0);
+            }
+        } else if (pressed & (kPunch1 | kPunch2 | kPunch3 | kStart)) {
+            g_rivalPicked = g_frames;
+            Heard(4);
+        }
+    }
+    if (Ram8(kRivalStep) == 2 && Ram8(kRivalTaken) != 0x81) {
+        SetRam8(kRivalCursor, static_cast<uint8_t>(g_rivals.at + 1));
+        if (g_rivalPicked >= 0) { // (pressed and let go until it is heard)
+            held |= ++given % 8 < 4 ? kPunch1 : 0;
+        }
+    }
+}
 
+bool MakeGill(Frame &f);
 void FrameMade(Frame &f, int margin, const uint8_t *textures) {
     native::g_pictures.under = native::g_pictures.over = nullptr;
+    if (g_solo.makingGill) {
+        MakeGill(f);
+        return;
+    }
     if (margin <= 0 || f.tilePriority.size() != f.tiles.size() || f.tileFrom.size() != f.tiles.size()) {
         return;
     }
@@ -703,7 +647,7 @@ void FrameMade(Frame &f, int margin, const uint8_t *textures) {
         }
         return;
     }
-    if (Select(f) || Winner(f)) {
+    if (Rivals(f) || Select(f) || Winner(f)) {
         return;
     }
     // The continue screen in a run from the menus: only the winner in the dark, behind our own page (solo_flow.cpp). Its word,
@@ -860,13 +804,81 @@ void FrameMade(Frame &f, int margin, const uint8_t *textures) {
     f.tileFrom.swap(froms);
     f.tileObject.swap(objects);
 }
+// ---- Gill's pictures (port/solo_parts.cpp): character select has none of him. His face is on the life bar, his portrait on the page after a fight he
+// won (priority 72, measured 2026-12-28): so the first player is made him before the match, and wins it by the clock
+int g_gillFight = 0, g_gillPage = 0;
+void GillWins() {
+    if (g_state == 0 && Ram8(sfiii3::kLocked[0]) != 0xFF) {
+        SetRam8(sfiii3::kChosen[0], 0);
+        g_gillFight = g_gillPage = 0;
+    }
+    if (g_state == 2 && Ram8(sfiii3::kLocked[0]) == 0xFF) {
+        SetRam8(sfiii3::kPlayer[0] + sfiii3::kLife, 160);
+        SetRam8(sfiii3::kPlayer[1] + sfiii3::kLife, 40);
+        if (++g_gillFight > 100) {
+            SetRam8(sfiii3::kClock, std::min<int>(Ram8(sfiii3::kClock), 1));
+        }
+    }
+}
+bool MakeGill(Frame &f) {
+    g_solo.gillOnBar = g_gillFight == 90;
+    const bool page = g_state != 2 && g_gillFight > 100 && g_step >= 1;
+    if (!g_solo.portraitDrawn || !page) {
+        return false;
+    }
+    g_portraits.clear();
+    for (size_t i = 0; i < f.tiles.size(); i++) {
+        const Tile &t = f.tiles[i];
+        if (f.tileFrom[i] == Frame::kFromObject && t.sx < t.ex && f.tilePriority[i] == 72) {
+            g_portraits.push_back(t);
+        }
+    }
+    if (g_portraits.size() <= 20 || ++g_gillPage < 90) { // (it has come in by then)
+        return false;
+    }
+    native::g_pictures.under = [](uint32_t *, int, int, const uint16_t *, const uint8_t *) {};
+    native::g_pictures.over = [](uint32_t *, int, int, const uint16_t *colours, const uint8_t *textures) {
+        std::vector<uint32_t> out(512 * 288, 0);
+        for (const Tile &t : g_portraits) {
+            native::DrawTile(t, textures, colours, out.data(), 512, 288, 0, 32, 256, 0);
+        }
+        g_solo.portraitDrawn("gill", out, false);
+        g_solo.makingGill = false;
+    };
+    return true;
+}
 } // namespace
 
 void SoloScreensBeforeFrame() {
     g_state = Ram8(sfiii3::kMatchState);
     g_step = Ram8(kMatchStep);
     g_frames++;
-    native::g_pictures.whole = g_solo.selectGround && FeatureOn("wide_hud") && (g_state == 0 || (g_state == kMatchOver && g_step != 0));
+    if (g_solo.makingGill) {
+        GillWins();
+    }
+    // (the checks, SOLO_WIN: every round won by the clock, to come to the next opponent; SOLO_LOSE: lost)
+    if (static const bool win = getenv("SOLO_WIN") || getenv("SOLO_LOSE"), lose = getenv("SOLO_LOSE"); win && g_state == 2 && Ram8(sfiii3::kLocked[0]) == 0xFF) {
+        SetRam8(sfiii3::kPlayer[lose] + sfiii3::kLife, 160);
+        SetRam8(sfiii3::kPlayer[!lose] + sfiii3::kLife, 40);
+        SetRam8(sfiii3::kClock, std::min<int>(Ram8(sfiii3::kClock), 1));
+    }
+    // (the checks, SOLO_GRADE=N: the fight judged so)
+    if (static const char *const grade = getenv("SOLO_GRADE"); grade && g_state == kMatchOver) {
+        SetRam8(0x02010C90, 0), SetRam8(0x02010C91, static_cast<uint8_t>(atoi(grade)));
+    }
+    // (the checks, SOLO_RAM=EVERY:FOLDER/PREFIX: the game's memory, to look for where something is kept)
+    if (static const char *const dump = getenv("SOLO_RAM"); dump) {
+        static const int every = atoi(dump);
+        if (every > 0 && g_frames % every == 0) {
+            if (FILE *out = fopen((std::string(strchr(dump, ':') + 1) + std::to_string(g_frames)).c_str(), "wb")) {
+                for (uint32_t at = 0x02000000; at < 0x02080000; at++) {
+                    fputc(Ram8(at), out);
+                }
+                fclose(out);
+            }
+        }
+    }
+    native::g_pictures.whole = g_solo.makingGill || g_solo.selectScreen && FeatureOn("wide_hud") && (g_state == 0 || (g_state == kMatchOver && g_step != 0));
     static const bool checked = getenv("SOLO_HOLD_CLOCK") != nullptr; // (sf3.py hashcheck: that it changes no fight)
     if (native::g_pictures.whole && (checked || (g_solo.playing && g_solo.playing()))) {
         HoldClock();
@@ -876,11 +888,21 @@ void SoloScreensBeforeFrame() {
     native::SetFillEnds(FeatureOn("widescreen"));
 }
 
+// Nothing of the game's own is heard at character select, neither its music (song 2) nor its voices (the user, 2026-12-28): only the menus' sounds
+bool SelectSilent() {
+    return (g_solo.playing && g_solo.playing()) && (SongNow() == 2 || (g_view.age > 0 && !g_view.versus && g_frames - g_seen <= 3) || RivalsOn());
+}
+
+bool ChoosingRival() {
+    return RivalsOn() && g_rivals.kind == 0 && !g_rivals.one && g_rivalPicked < 0;
+}
+
 const char *FighterKey(int number) {
     return ChosenKey(number);
 }
 
 void SteerSelect(Machine &m) {
+    SteerRivals(m);
     static constexpr const char *kLast[2] = {"solo_last_me", "solo_last_them"};
     const bool off = g_solo.portraitDrawn != nullptr; // (the portraits are taken by the game's own cursor)
     static const bool film = getenv("SOLO_STEER") != nullptr; // (filming, with --movie: our cursor also when the menus were not what started the game)
@@ -891,21 +913,79 @@ void SteerSelect(Machine &m) {
         int at = 0; // (the place the game's cursor is on)
         const char *key = FaceKey(Ram8(kSelectRow[p]), Ram8(kSelectColumn[p]));
         for (int i = 0; i < kSoloRows * kSoloColumns; i++) {
-            at = *key && !strcmp(kSoloGrid[i / kSoloColumns][i % kSoloColumns], key) ? i : at;
+            const char *one = kSoloGrid[i / kSoloColumns][i % kSoloColumns];
+            at = *key && one && !strcmp(one, key) ? i : at;
+        }
+        // (nothing is pressed faster than it moves: not while the page, or the super arts, are still coming in, nor before the step before has: the user)
+        const bool seen = g_frames - g_seen <= 3, early = seen && (g_view.turn != p || (state == 2 && g_view.page < 44) || (state >= 3 && state <= 4 && g_view.picked < 52));
+        if (state >= 2 && state <= 4 && early) {
+            m.players[p] &= static_cast<uint16_t>(~0x3FF);
+        }
+        const bool stepping = seen && g_view.side[p].since < 6;
+        if (state >= 2 && state <= 4) { // (Start is ours here)
+            s.starts = (m.players[p] & kStart) != 0;
+            m.players[p] &= static_cast<uint16_t>(~kStart);
         }
         if (state >= 2 && state <= 4) { // (a kick goes back: Port::SoloBack; it chooses nothing)
             m.players[p] &= static_cast<uint16_t>(~(kKick1 | kKick2 | kKick3));
         }
+        if (state < 2 && (p == 1 || state == 1)) {
+            g_secret[p] = -1;
+        }
+        // (Gill and Shin Akuma: whoever the game's own cursor chose is made one of them until the match is on, as "Play as Gill" does)
+        if (here && state >= 3 && g_secret[p] >= 0 && Ram8(sfiii3::kLocked[0]) != 0xFF && Ram8(sfiii3::kLocked[1]) != 0xFF) {
+            SetRam8(sfiii3::kChosen[p], static_cast<uint8_t>(g_secret[p]));
+        }
+        if (state == 3 || state == 4) {
+            SteerArt &a = g_steerArt[p];
+            constexpr uint16_t kStick = 15, kPunches = 0x70;
+            uint16_t &held = m.players[p];
+            if (!a.on) {
+                a = {};
+                a.on = true, a.was = held & kPunches;
+            }
+            const unsigned way = a.steps.Step(held & (kUp | kDown), m.frame);
+            const uint16_t tapped = held & kPunches & ~a.was;
+            a.was = held & kPunches;
+            held &= static_cast<uint16_t>(~kStick);
+            a.want = way ? way : a.want;
+            if (const unsigned step = stepping ? 0 : a.want) {
+                a.want = 0;
+                Heard(0);
+                a.at = ((a.at < 0 ? Ram8(sfiii3::kSelectArt[p]) : a.at) + (step & kDown ? 1 : 2)) % 3;
+            }
+            if (a.at >= 0) {
+                SetRam8(sfiii3::kSelectArt[p], static_cast<uint8_t>(a.at));
+            }
+            if (state == 3) {
+                a.late |= tapped;
+            } else if (a.late) {
+                held |= a.late;
+                if (++a.lateFor >= 3) {
+                    a.late = 0;
+                }
+            }
+        } else {
+            g_steerArt[p].on = false;
+        }
         if (state != 2) {
             if (s.began && state >= 3) {
-                SetFeatureValue(kLast[p], at + 1);
+                SetFeatureValue(kLast[p], (g_secret[p] >= 0 ? SecretPlace(p) : at) + 1);
             }
+            const bool starts = s.starts;
             s = {};
+            s.starts = starts;
             continue;
         }
+        g_secret[p] = s.special == kSoloGill ? 0 : s.special == kSoloShin ? 15 : -1;
         constexpr uint16_t kStick = 15, kPunches = 0x3F0; // (system.h: the ways, then the six buttons)
         uint16_t &held = m.players[p];
-        const uint16_t ways = held & kStick, buttons = held & kPunches;
+        const uint16_t ways = held & kStick;
+        const unsigned way = s.steps.Step(ways, m.frame);
+        s.want = way ? way : s.want;
+        uint16_t buttons = held & kPunches;
+        const uint16_t tapped = buttons & ~s.was;
+        s.was = buttons;
         held &= static_cast<uint16_t>(~kStick);
         const auto go = [&](int place) {
             for (int row = 0; row < 7; row++) {
@@ -925,7 +1005,12 @@ void SteerSelect(Machine &m) {
         if (!s.began) { // (it begins on the one taken last)
             s.began = true;
             const int last = FeatureValue(kLast[p]);
-            go(last >= 1 && last < kSoloRows * kSoloColumns ? last - 1 : p);
+            if (last - 1 == kSoloGill || last - 1 == kSoloShin) { // (the game's cursor under them)
+                s.special = last - 1;
+                go(SoloPlace(last - 1 == kSoloGill ? "urien" : "gouki"));
+            } else {
+                go(last >= 2 && last <= kSoloRows * kSoloColumns && kSoloGrid[(last - 1) / kSoloColumns][(last - 1) % kSoloColumns] ? last - 1 : SoloPlace(p ? "ken" : "ryu")); // (never yet: Ryu, and Ken)
+            }
             continue;
         }
         if (s.picked && s.to == at) { // (random was chosen: to someone, then the button)
@@ -939,31 +1024,56 @@ void SteerSelect(Machine &m) {
         }
         if (s.wait) {
             s.wait--;
+            s.late |= tapped;
             held &= static_cast<uint16_t>(~kPunches);
             continue;
         }
         if (s.to >= 0 && s.to != at) {
+            s.late |= tapped;
             go(s.to);
             continue;
         }
         s.to = -1;
-        if (s.random && buttons) {
+        if (s.late) {
+            buttons |= s.late;
+            held |= s.late;
+            if (++s.lateFor >= 3) {
+                s.late = 0, s.lateFor = 0;
+            }
+        }
+        if (s.special == kSoloRandom && buttons) {
             static uint32_t dice = static_cast<uint32_t>(std::time(nullptr));
             dice = dice * 1664525u + 1013904223u + m.players[0];
-            s.button = buttons, s.picked = 1, s.random = false;
-            go(static_cast<int>((dice >> 9) % (kSoloRows * kSoloColumns - 1)));
+            s.button = buttons, s.picked = 1, s.special = -1;
+            int left = static_cast<int>((dice >> 9) % 19), one = 0; // (one of the 19: not the hidden two)
+            for (int i = 0; i < kSoloRows * kSoloColumns; i++) {
+                if (kSoloGrid[i / kSoloColumns][i % kSoloColumns] && i != kSoloRandom && i != kSoloGill && i != kSoloShin && left-- == 0) {
+                    one = i;
+                }
+            }
+            go(one);
             continue;
         }
-        const bool fire = ways && (s.hold == 0 || (s.hold >= 16 && (s.hold - 16) % 7 == 0));
-        s.hold = ways ? s.hold + 1 : 0;
-        if (fire) {
-            const int from = s.random ? kSoloRows * kSoloColumns - 1 : at;
-            const int column = (from % kSoloColumns + (ways & 1 ? 1 : 0) - (ways & 2 ? 1 : 0) + kSoloColumns) % kSoloColumns;
-            const int row = (from / kSoloColumns + (ways & 4 ? 1 : 0) - (ways & 8 ? 1 : 0) + kSoloRows) % kSoloRows;
+        if (const unsigned step = stepping ? 0 : s.want) {
+            s.want = 0;
+            const int from = s.special >= 0 ? s.special : at;
+            int row = from / kSoloColumns, column = from % kSoloColumns;
+            if (const int by = (step & 1 ? 1 : 0) - (step & 2 ? 1 : 0)) {
+                do { // (over the empty places)
+                    column = (column + by + kSoloColumns) % kSoloColumns;
+                } while (!kSoloGrid[row][column]);
+            }
+            row = (row + (step & 8 ? 1 : 0) - (step & 4 ? 1 : 0) + kSoloRows) % kSoloRows; // (rows from the lowest)
+            while (!kSoloGrid[row][column]) { // (a shorter row: its last)
+                column--;
+            }
             const int to = row * kSoloColumns + column;
-            s.random = to == kSoloRows * kSoloColumns - 1;
-            if (!s.random && (to != at || from != at)) {
-                go(to);
+            s.special = to == kSoloRandom || to == kSoloGill || to == kSoloShin ? to : -1;
+            if (to != from) {
+                Heard(0);
+            }
+            if (const int under = to == kSoloGill ? SoloPlace("urien") : to == kSoloShin ? SoloPlace("gouki") : to; under != kSoloRandom && under != at) { // (for the hidden two the game's cursor is on Urien and Akuma)
+                go(under);
             }
         }
     }

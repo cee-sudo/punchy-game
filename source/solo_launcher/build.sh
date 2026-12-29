@@ -11,4 +11,4 @@ get velopack 1.2.161 d57275692b299751a12ee3e18283b5f7fe3e55339f96b1623345da095dc
 get newtonsoft.json 13.0.4 f09081d457405baf35a973fa0c50d6bf272ed683f2568c5a620a49da952f6529 lib/net45/Newtonsoft.Json.dll
 N=/c/Windows/Microsoft.NET/Framework64/v4.0.30319
 MSYS2_ARG_CONV_EXCL='*' $N/csc.exe /nologo /optimize+ /target:winexe '/out:build\launcher\Third Strike.exe' '/win32icon:assets\icon\icon.ico' \
-  "/lib:C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\WPF" /r:PresentationFramework.dll /r:PresentationCore.dll /r:WindowsBase.dll /r:System.Xaml.dll '/r:build\launcher\Velopack.dll' 'solo_launcher\Launcher.cs' 'solo_launcher\Update.cs'
+  "/lib:C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\WPF" /r:PresentationFramework.dll /r:PresentationCore.dll /r:WindowsBase.dll /r:System.Xaml.dll /r:System.Drawing.dll '/r:build\launcher\Velopack.dll' 'solo_launcher\Launcher.cs' 'solo_launcher\View.cs' 'solo_launcher\Feel.cs' 'solo_launcher\Update.cs'

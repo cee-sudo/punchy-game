@@ -230,6 +230,7 @@ void BuildFrame(const Video &v, const uint8_t *spriteRam, int margin, int shift,
     f.tileFrom.clear();
     f.tileObject.clear();
     f.guest = false;
+    f.scene = f.sceneBehind = false; // (solo)
     f.guestVideo = nullptr;
     f.guestBufferWidth = f.guestBufferHeight = 0;
     f.front = front;
@@ -482,12 +483,14 @@ bool AddGuest(const Video &guest, const uint8_t *guestSpriteRam, Frame &f, KeepO
     return true;
 }
 
-void BlendScales(const uint16_t *colours, uint32_t scales[16][3]) {
+void BlendScales(const uint16_t *colours, uint32_t scales[16][3], uint32_t from) {
     for (uint32_t bank = 0; bank < 16; bank++) {
         uint64_t base[3] = {}, made[3] = {};
-        for (uint32_t i = 1; i < 0x2000; i++) {
+        for (uint32_t i = from; i < 0x2000; i++) {
             const uint32_t a = Rgb(colours[i]), b = Rgb(colours[(bank << 13) | i]);
-            if (a == 0) {
+            // (solo: over a 3D stage only the colours the game filled that bank with: a shadow's are half its stage's, and
+            // the rest of the bank is black)
+            if (a == 0 || (from > 1 && b == 0)) {
                 continue;
             }
             for (int c = 0; c < 3; c++) {

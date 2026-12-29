@@ -11,6 +11,7 @@
 #pragma once
 
 #include "raster.h"
+#include "stage3d.h"
 
 #include <SDL3/SDL.h>
 
@@ -96,6 +97,7 @@ private:
     uint64_t m_guestPaletteSent = 0, m_scalesFrom = 0;
     int m_width = 0, m_height = 0;
     std::vector<uint32_t> m_rowStartsData, m_rowTilesData, m_rgb, m_guestRgb;
+    Stage3d m_stage3d; // (solo)
     uint32_t m_scales[16][3] = {};
     uint32_t m_guestScales[16][3] = {};
     bool Grow(SDL_GPUBuffer *&buffer, uint32_t &capacity, uint32_t bytes);

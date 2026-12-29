@@ -3,7 +3,6 @@
 //
 // The window: SDL3 picture, sound and controls around Port::RunFrame().
 #include "game_info.h"
-#include "mono_sound.h"
 
 #include "bindings.h"
 #include "port.h"
@@ -17,6 +16,7 @@
 #include "loading.h"
 
 #include "../runtime/game.h"
+#include "../runtime/solo_volume.h"
 #include "../../assets/icon/icon_png.h"
 #include "../recomp-common/icon.h"
 #include "../recomp-common/arcade_screen.h"
@@ -32,6 +32,10 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <fstream>
+#include <map>
+#include <array>
+#include <bit>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -372,6 +376,20 @@ int RunWindowed(Port &port) {
     SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, std::to_string(audioFrames).c_str());
     if (!port.opt.settingsPath.empty()) {
         g_bindings = LoadBindings(port.opt.settingsPath, Table());
+        // solo: only one player, so keys kept for a second with none for the first are the first's (settings of before 2026-12-28)
+        const int actions = Table().table.count;
+        const auto any = [&](int player) { return std::any_of(g_bindings.key[player], g_bindings.key[player] + actions, [](SDL_Scancode key) { return key != SDL_SCANCODE_UNKNOWN; }); };
+        if (g_solo.arcade && Players() > 1 && !any(0) && any(1)) {
+            recomp::Ini file(port.opt.settingsPath);
+            file.load();
+            for (int action = 0; action < actions; action++) {
+                std::swap(g_bindings.key[0][action], g_bindings.key[1][action]);
+                for (int player = 0; player < 2; player++) {
+                    file.set(recomp::BindingSection(false, player), Table().table.actions[action].name, recomp::KeyText(g_bindings.key[player][action]));
+                }
+            }
+            file.save();
+        }
     }
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD)) {
         fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
@@ -407,7 +425,17 @@ int RunWindowed(Port &port) {
     // (in a Multi game run, a window where the game before's was: a full screen one is full screen as asked)
     Placement placed;
     const bool carried = !MultiGame().empty() && TakePlacement(placed) && !port.opt.fullscreen;
-    const int windowHeight = carried ? placed.height : Video::kHeight * scale;
+    // (solo: a window is a step smaller than the screen it is on, of the usual sizes: the user, 2026-12-28. No setting of it)
+    const auto stepDown = [] {
+        const SDL_DisplayMode *const screen = SDL_GetDesktopDisplayMode(ChosenDisplay() ? ChosenDisplay() : SDL_GetPrimaryDisplay());
+        for (const int height : {2880, 2160, 1440, 1080, 900, 720, 540}) {
+            if (screen && height < screen->h && height * 16 / 9 < screen->w) {
+                return height;
+            }
+        }
+        return screen ? 448 : 900;
+    };
+    const int windowHeight = carried ? placed.height : g_solo.title && port.opt.scale <= 0 ? stepDown() : Video::kHeight * scale;
     // The window, as an OpenGL window for a shader (shading.h: nothing else draws to it), `at` a place for it (`width`
     // 0: as wide as the picture's shape makes it)
     auto makeWindow = [&](bool opengl, const Placement *at, int width, int height, bool fullscreen) {
@@ -710,7 +738,7 @@ int RunWindowed(Port &port) {
     // The custom soundtrack (soundtrack.h): a stream of its own, at its files' rate, opened when it first plays
     SDL_AudioStream *music = nullptr;
     SDL_AudioSpec musicSpec{SDL_AUDIO_F32, 2, 0};
-    std::vector<float> musicMade, musicHeard; // (Heard: Mono sound's, mono_sound.h)
+    std::vector<float> musicMade;
     std::vector<int16_t> heard;
     bool musicSilent = false;
 
@@ -980,11 +1008,7 @@ int RunWindowed(Port &port) {
     // event its until it closes; what it sets goes into the bindings at once and into settings.ini
     recomp::sdl::ButtonSetup buttonSetup;
     const auto drawButtonSetup = [&](uint32_t *pixels, int w, int h) {
-        if (port.menu.solo.IsOpen()) { // solo: as its menus are
-            port.menu.solo.DrawSetup(pixels, w, h, buttonSetup.Shown());
-        } else {
-            buttonSetup.Draw(pixels, w, h, SDL_GetTicks(), port.menu.Compact());
-        }
+        buttonSetup.Draw(pixels, w, h, SDL_GetTicks(), port.menu.Compact());
     };
     // (online, in place of the match's menu while it is open: the game goes on under it)
     port.onlinePanel = [&](uint32_t *pixels, int w, int h) {
@@ -1024,6 +1048,86 @@ int RunWindowed(Port &port) {
             port.menu.Note(recomp::i18n::Tr(changed.empty() ? "Your buttons are as they were." : "Your buttons are set."));
         }
         return true;
+    };
+    // solo: the buttons' page (SoloMenu::Asking): the next button or key pressed is the attack's; one that had it before gets the attack's old one, so
+    // that every attack always has one. The directions and Start keep theirs. Start, Back or Esc leaves it as it was
+    static constexpr const char *kAttacks[] = {"lp", "mp", "hp", "lk", "mk", "hk"};
+    bool soloOnPad = false, soloGiven = false; // (what the player last touched; the button just given still held: no press in the menu)
+    const auto actionOf = [](const char *name) {
+        for (int i = 0; i < Table().table.count; i++) {
+            if (!strcmp(Table().table.actions[i].name, name)) {
+                return i;
+            }
+        }
+        return 0;
+    };
+    port.menu.solo.buttonName = [&](int attack) -> std::string {
+        const int action = actionOf(kAttacks[attack]);
+        std::string name = soloOnPad ? recomp::PadText(g_bindings.pad[0][action]) : recomp::KeyText(g_bindings.key[0][action]);
+        static constexpr std::pair<const char *, const char *> kNames[] = {{"leftshoulder", "LB"}, {"rightshoulder", "RB"}, {"lefttrigger", "LT"}, {"righttrigger", "RT"}, {"leftstick", "LEFT STICK"}, {"rightstick", "RIGHT STICK"}, {"none", "-"}};
+        for (const auto &[one, ours] : kNames) {
+            name = name == one ? ours : name;
+        }
+        for (char &c : name) {
+            c = static_cast<char>(toupper(static_cast<unsigned char>(c)));
+        }
+        return name;
+    };
+    auto soloButtonEvent = [&](const SDL_Event &ev) {
+        const bool key = ev.type == SDL_EVENT_KEY_DOWN && !ev.key.repeat, button = ev.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN,
+                   trigger = ev.type == SDL_EVENT_GAMEPAD_AXIS_MOTION && (ev.gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER || ev.gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) && ev.gaxis.value > 16000;
+        if (key || button || trigger) {
+            soloOnPad = !key;
+        }
+        const int attack = port.menu.solo.Asking();
+        if (attack < 0 || !(key || button || trigger)) {
+            return false;
+        }
+        const auto over = [&](bool given) {
+            port.menu.solo.Asked(given);
+            soloGiven = true;
+            menuDirty = true;
+            return true;
+        };
+        const int action = actionOf(kAttacks[attack]);
+        if (key ? ev.key.scancode == SDL_SCANCODE_ESCAPE : button && (ev.gbutton.button == SDL_GAMEPAD_BUTTON_START || ev.gbutton.button == SDL_GAMEPAD_BUTTON_BACK || ev.gbutton.button == SDL_GAMEPAD_BUTTON_GUIDE)) {
+            return over(false);
+        }
+        recomp::PadInput input;
+        input.button = button ? ev.gbutton.button : -1, input.axis = trigger ? ev.gaxis.axis : -1;
+        const auto has = [&](int one) { return key ? g_bindings.key[0][one] == ev.key.scancode : g_bindings.pad[0][one].button == input.button && g_bindings.pad[0][one].axis == input.axis; };
+        int before = -1;
+        for (const char *const other : kAttacks) {
+            before = has(actionOf(other)) ? actionOf(other) : before;
+        }
+        for (const char *const fixed : {"up", "down", "left", "right", "start", "coin"}) {
+            if (has(actionOf(fixed))) {
+                return true;
+            }
+        }
+        if (key && (ev.key.scancode == SDL_SCANCODE_RETURN || ev.key.scancode == SDL_SCANCODE_SPACE || ev.key.scancode == SDL_SCANCODE_BACKSPACE || (ev.key.scancode >= SDL_SCANCODE_RIGHT && ev.key.scancode <= SDL_SCANCODE_UP) || (ev.key.scancode >= SDL_SCANCODE_F1 && ev.key.scancode <= SDL_SCANCODE_F12))) {
+            return true; // (the menus' own)
+        }
+        if (key) {
+            if (before >= 0) {
+                g_bindings.key[0][before] = g_bindings.key[0][action];
+            }
+            g_bindings.key[0][action] = ev.key.scancode;
+        } else {
+            if (before >= 0) {
+                g_bindings.pad[0][before] = g_bindings.pad[0][action];
+            }
+            g_bindings.pad[0][action] = input;
+        }
+        if (!port.opt.settingsPath.empty()) {
+            recomp::Ini file(port.opt.settingsPath);
+            file.load();
+            for (const char *const one : kAttacks) {
+                file.set(recomp::BindingSection(!key, 0), one, key ? recomp::KeyText(g_bindings.key[0][actionOf(one)]) : recomp::PadText(g_bindings.pad[0][actionOf(one)]));
+            }
+            file.save();
+        }
+        return over(true);
     };
     std::vector<uint32_t> crtGrid;
     auto crtPress = [&](recomp::sdl::CrtAction action) {
@@ -1103,6 +1207,36 @@ int RunWindowed(Port &port) {
             SDL_ClearAudioStream(blips);
             SDL_SetAudioStreamGain(blips, port.menu.muted || audioLog ? 0.0f : (10 - FeatureValue("solo_volume")) / 10.0f);
             SDL_PutAudioStreamData(blips, sound.data(), static_cast<int>(sound.size() * sizeof(int16_t)));
+        }
+    };
+    // The main menu's own sounds (solo_ui.h): several at once, each on a stream of its own
+    std::array<SDL_AudioStream *, 8> menuNoises{};
+    SDL_AudioStream *menuTune = nullptr; // (solo: the main menu's music)
+    size_t menuNoise = 0;
+    uint64_t filmTicks = 0; // (filming: the menus' passes)
+    auto playNoise = [&](ui::Heard sound) {
+        static const bool told = getenv("SOLO_FILM") || getenv("SOLO_BEAT"); // (filming: which, and when; SOLO_BEAT: at which beat of the music)
+        if (told) {
+            static const char *const kNames[] = {"Move", "Change", "Choose", "Back", "Start", "Turn", "Cog", "Dot", "Slide", "Chain", "Enter", "Land"};
+            fprintf(stderr, "sound %s %llu %.2f\n", kNames[static_cast<size_t>(sound.sound)], static_cast<unsigned long long>(filmTicks), g_solo.beat * 4);
+        }
+        const ui::Noise noise = audio ? ui::SoundOf(sound) : ui::Noise{};
+        if (!noise.frames) {
+            return;
+        }
+        SDL_AudioStream *&stream = menuNoises[menuNoise++ % menuNoises.size()];
+        if (!stream) {
+            const SDL_AudioSpec spec = {SDL_AUDIO_S16, 2, 48000};
+            stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
+            if (stream) {
+                SDL_ResumeAudioStreamDevice(stream);
+            }
+        }
+        if (stream) {
+            SDL_ClearAudioStream(stream);
+            SDL_SetAudioStreamGain(stream, port.menu.muted || audioLog ? 0.0f : (10 - FeatureValue("solo_volume")) / 10.0f);
+            SDL_PutAudioStreamData(stream, noise.samples, static_cast<int>(noise.frames * 2 * sizeof(int16_t)));
+            SDL_FlushAudioStream(stream);
         }
     };
     while (running && !port.quit && (port.opt.frames == 0 || port.frame < port.opt.frames)) {
@@ -1206,6 +1340,9 @@ int RunWindowed(Port &port) {
                 continue;
             }
             if (buttonSetup.IsOpen() && buttonSetupEvent(ev)) {
+                continue;
+            }
+            if (g_solo.arcade && soloButtonEvent(ev)) {
                 continue;
             }
             if (port.typing && ev.type == SDL_EVENT_TEXT_INPUT) {
@@ -1320,6 +1457,8 @@ int RunWindowed(Port &port) {
                     port.Screenshot();
                 } else if (!port.menu.IsOpen() && ev.key.scancode == SDL_SCANCODE_F3 && !ev.key.repeat) {
                     port.Key('r'); // Reset game (online: for both players, as F3 in Fightcade)
+                } else if (ev.key.scancode == SDL_SCANCODE_F8 && !ev.key.repeat && native::g_scene.own) {
+                    native::g_scene.off = !native::g_scene.off; // solo, the 3D stage's test: the game's own stage, and back
                 } else if (ev.key.scancode == SDL_SCANCODE_F2) {
                     port.test = !port.test; // the operator's test switch
                 } else if (ev.key.scancode == SDL_SCANCODE_F11 ||
@@ -1454,6 +1593,28 @@ int RunWindowed(Port &port) {
             }
         }
         if (port.opt.moviePlay.empty() && !port.opt.autoPlay) {
+            // (the checks, SOLO_PAD=MS:BUTTON,...: a gamepad of its own, that button down for 100 ms so long after the start: a b x y u d l r s)
+            if (static const char *const script = getenv("SOLO_PAD"); script) {
+                static SDL_Joystick *joystick = nullptr;
+                static const SDL_JoystickID id = [] {
+                    SDL_VirtualJoystickDesc desc;
+                    SDL_INIT_INTERFACE(&desc);
+                    desc.type = SDL_JOYSTICK_TYPE_GAMEPAD, desc.vendor_id = getenv("SOLO_BOX") ? 0x045E : 0, desc.product_id = getenv("SOLO_BOX") ? 0x028E : 1, desc.naxes = SDL_GAMEPAD_AXIS_COUNT, desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+                    return SDL_AttachVirtualJoystick(&desc);
+                }();
+                joystick = joystick ? joystick : SDL_OpenJoystick(id);
+                static constexpr std::pair<char, int> kNames[] = {{'a', SDL_GAMEPAD_BUTTON_SOUTH}, {'b', SDL_GAMEPAD_BUTTON_EAST}, {'x', SDL_GAMEPAD_BUTTON_WEST}, {'y', SDL_GAMEPAD_BUTTON_NORTH}, {'u', SDL_GAMEPAD_BUTTON_DPAD_UP},
+                                                                  {'d', SDL_GAMEPAD_BUTTON_DPAD_DOWN}, {'l', SDL_GAMEPAD_BUTTON_DPAD_LEFT}, {'r', SDL_GAMEPAD_BUTTON_DPAD_RIGHT}, {'s', SDL_GAMEPAD_BUTTON_START}};
+                for (const auto &[name, button] : kNames) {
+                    bool down = false;
+                    for (const char *at = script; at && *at; at = strchr(at, ',') ? strchr(at, ',') + 1 : nullptr) {
+                        char *end = nullptr;
+                        const uint64_t when = strtoull(at, &end, 10), now = SDL_GetTicks();
+                        down |= *end == ':' && end[1] == name && now >= when && now < when + 100;
+                    }
+                    SDL_SetJoystickVirtualButton(joystick, button, down);
+                }
+            }
             // The keyboard is every player's (each has the keys chosen for it); each gamepad is the player's the
             // launcher's Controllers page gave it, or, left at Automatic, the next player without one in the order
             // they came; one set to Not used plays nobody
@@ -1522,7 +1683,35 @@ int RunWindowed(Port &port) {
             for (int i = 0; i < Players() && i < recomp::kBindMaxPlayers && i < Machine::kMaxPlayers; i++) {
                 SDL_Gamepad *const gp = playerPads[i];
                 if (!gp) continue;
-                pads[i] |= ReadGamepad(gp, i);
+                uint16_t read = ReadGamepad(gp, i);
+                // solo: outside the fights a gamepad's A chooses and its B goes back, as everywhere (A is a light kick in a fight, and a kick goes back:
+                // it did the opposite). What a press means is settled as it goes down, so that one held into a fight does nothing there
+                // Not an arcade stick or a box of buttons (the user's Haute42): there any punch chooses and any kick goes back, as they lie. Windows
+                // knows them only as an Xbox 360 pad; told by the stick and the triggers, which on them are never anywhere but at rest or at the end
+                static std::map<SDL_JoystickID, bool> thumbs;
+                bool &analog = thumbs[SDL_GetGamepadID(gp)];
+                analog = analog || SDL_GetGamepadVendor(gp) != 0x045E || SDL_GetGamepadProduct(gp) != 0x028E;
+                for (int axis = 0; axis < SDL_GAMEPAD_AXIS_COUNT && !analog; axis++) {
+                    const int v = std::abs(static_cast<int>(SDL_GetGamepadAxis(gp, static_cast<SDL_GamepadAxis>(axis))));
+                    analog = v > 300 && v < 32000;
+                }
+                if (g_solo.arcade && !buttonSetup.IsOpen() && analog) {
+                    static bool was[recomp::kBindMaxPlayers][2] = {}, ours[recomp::kBindMaxPlayers][2] = {};
+                    const bool outside = port.menu.IsOpen() || (g_solo.playing && g_solo.playing() && g_solo.matchState && (g_solo.matchState() == 0 || g_solo.matchState() == 9));
+                    for (int b = 0; b < 2; b++) {
+                        const SDL_GamepadButton button = b ? SDL_GAMEPAD_BUTTON_EAST : SDL_GAMEPAD_BUTTON_SOUTH;
+                        const bool down = SDL_GetGamepadButton(gp, button);
+                        ours[i][b] = down && (was[i][b] ? ours[i][b] : outside);
+                        was[i][b] = down;
+                        if (ours[i][b]) {
+                            for (int action = 0; action < Table().table.count; action++) {
+                                read &= static_cast<uint16_t>(~(g_bindings.pad[i][action].button == button ? Table().bits[action] : 0));
+                            }
+                            read |= b ? kKick1 : kPunch1;
+                        }
+                    }
+                }
+                pads[i] |= read;
                 const bool left = stepOnTrigger && SDL_GetGamepadAxis(gp, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > kDead;
                 trigger = trigger || left;
                 hurry = hurry || (multi && left);
@@ -1570,11 +1759,17 @@ int RunWindowed(Port &port) {
                 statePress && !port.typing && !buttonSetup.IsOpen()) {
                 stateKey(statePress);
             }
+            // (solo: a button is being given to an attack, or the one given is still down: a press of nothing else)
+            soloGiven = soloGiven && all;
+            const bool giving = port.menu.solo.Asking() >= 0 || soloGiven;
             const bool startPressed = g_solo.arcade ? soloStart.Step(all & kStart ? recomp::kMenuConfirm : 0, SDL_GetTicks()) != 0 : (pressed & kStart) != 0;
             // (a kick is back at character select, as in the menus)
             const uint16_t backWith = kCoin | (g_solo.choosing && !port.menu.IsOpen() && g_solo.choosing() ? kKick1 | kKick2 | kKick3 : 0);
+            // (Space and Enter are Start too, but in a menu they choose, once: MenuHeld)
+            const bool chooseKey = keys[SDL_SCANCODE_SPACE] || keys[SDL_SCANCODE_RETURN] || keys[SDL_SCANCODE_KP_ENTER];
+            bool startUsed = false;
             const bool backPressed = g_solo.arcade && soloBack.Step(all & backWith ? recomp::kMenuConfirm : 0, SDL_GetTicks()) != 0;
-            if (buttonSetup.IsOpen()) {
+            if (buttonSetup.IsOpen() || giving) {
                 pressed = 0;
                 heldAtClose = previousPad; // (what it was set up with is not the game's until let go)
             } else if (menuChord.Step(playerPads, std::min(Players(), recomp::kBindMaxPlayers))) {
@@ -1583,9 +1778,10 @@ int RunWindowed(Port &port) {
                 }
                 pressed = 0;
                 heldAtClose = previousPad;
-            } else if (startPressed && !port.net && !port.typing && (port.menu.IsOpen() || (g_startPauses && g_startPauses()))) {
+            } else if (startPressed && !(chooseKey && port.menu.solo.IsOpen()) && !port.net && !port.typing && (port.menu.IsOpen() || (g_startPauses && g_startPauses()))) {
                 // solo: in a match Start pauses, as on a console, and goes back to it
                 startPausedAt = SDL_GetTicks();
+                startUsed = true;
                 if (port.menu.solo.IsOpen()) {
                     port.menu.solo.Start();
                     menuDirty = true;
@@ -1595,11 +1791,18 @@ int RunWindowed(Port &port) {
                 pressed = 0;
                 heldAtClose = previousPad;
             }
-            if (backPressed && !buttonSetup.IsOpen() && !menuChord.held && !port.menu.IsOpen() && !port.typing && port.SoloBack()) {
+            // (fighters chosen again in the middle of an arcade run: Back is the pause menu, which asks before the run is over)
+            const bool chooses = backPressed && !port.menu.IsOpen() && g_solo.choosing && g_solo.choosing();
+            if (backPressed && !giving && !buttonSetup.IsOpen() && !menuChord.held && !port.menu.IsOpen() && !port.typing && port.SoloBack()) {
                 chooseBack = true;
                 pressed = 0;
                 heldAtClose = previousPad;
-            } else if (backPressed && !buttonSetup.IsOpen() && !menuChord.held && (port.menu.solo.IsOpen() || (g_startPauses && g_startPauses()))) {
+            } else if (chooses && !giving && !buttonSetup.IsOpen() && !menuChord.held) {
+                toggleMenu();
+                chooseBack = true;
+                pressed = 0;
+                heldAtClose = previousPad;
+            } else if (backPressed && !giving && !buttonSetup.IsOpen() && !menuChord.held && (port.menu.solo.IsOpen() || (g_startPauses && g_startPauses()))) {
                 toggleMoves();
                 pressed = 0;
                 heldAtClose = previousPad;
@@ -1620,12 +1823,14 @@ int RunWindowed(Port &port) {
                 // are): any punch chooses, any kick goes back. Of the gamepads themselves only the directions; the keyboard as it was
                 constexpr unsigned kWays = recomp::kMenuUp | recomp::kMenuDown | recomp::kMenuLeft | recomp::kMenuRight;
                 menuNow = (menuNow & kWays) | recomp::sdl::MenuHeld(keys, nullptr, 0);
-                menuNow |= previousPad & (kPunch1 | kPunch2 | kPunch3) ? recomp::kMenuConfirm : 0;
-                menuNow |= previousPad & (kKick1 | kKick2 | kKick3) ? recomp::kMenuBack : 0;
             }
             menuNow |= touch.Menu();
-            unsigned menuPressed = soloInput ? soloPresses.Step(menuNow, SDL_GetTicks()) : menuRepeat.Step(menuNow);
-            if (both || buttonSetup.IsOpen() || chooseBack) { // (chooseBack: the press that left character select is not one in the menu it opened)
+            // (solo: each punch and kick a bit of its own, above the menu's: a second one tapped while the first is still down counts)
+            constexpr unsigned kPunches = kPunch1 | kPunch2 | kPunch3, kKicks = kKick1 | kKick2 | kKick3, kOwn = 16;
+            unsigned menuPressed = soloInput ? soloPresses.Step(menuNow | (previousPad & (kPunches | kKicks)) << kOwn, SDL_GetTicks()) : menuRepeat.Step(menuNow);
+            menuPressed |= menuPressed & kPunches << kOwn ? recomp::kMenuConfirm : menuPressed & kKicks << kOwn ? recomp::kMenuBack : 0;
+            menuPressed &= (1u << kOwn) - 1;
+            if (both || startUsed || buttonSetup.IsOpen() || giving || chooseBack) { // (chooseBack: the press that left character select is not one in the menu it opened)
                 menuPressed = 0;
             }
             if (port.menu.IsOpen()) {
@@ -1730,7 +1935,7 @@ int RunWindowed(Port &port) {
         int width = 0, height = 0;
         presenter.Size(width, height);
         presenter.SetScaling(DisplayScaling());
-        presenter.SetScanlines(FeatureValue("solo_scanlines") != 0);
+        presenter.SetScanlines(g_solo.arcade && FeatureValue("solo_lines")); // solo
         // (full screen in an arcade resolution: the picture fills the screen's mode, whose shape the monitor gives it; a
         // super resolution's columns stretched over its many, its lines one for one; one of 240 lines, the board's 224 in
         // its middle: ArcadeLines)
@@ -1929,7 +2134,107 @@ int RunWindowed(Port &port) {
         }
         if (chooseBack) {
             chooseBack = false;
-            playBlip(SoloMenu::Blip::Back);
+            playNoise({ui::Sound::Back});
+        }
+        for (; g_solo.said; g_solo.said &= g_solo.said - 1) { // (character select's: the main menu's own)
+            playNoise({static_cast<ui::Sound>(std::countr_zero(g_solo.said))});
+        }
+        // (filming, SOLO_PAUSE_AT=FRAME: the pause menu opened once by itself, for tools/stage3d/menus.py)
+        if (static const char *pauseAt = getenv("SOLO_PAUSE_AT"); pauseAt && !port.menu.IsOpen() && port.frame >= strtoull(pauseAt, nullptr, 10)) {
+            pauseAt = nullptr;
+            toggleMenu();
+        }
+        // (... SOLO_BACK_AT=FRAME: Back at character select, for tools/stage3d/select.py)
+        if (static const char *backAt = getenv("SOLO_BACK_AT"); backAt && port.frame >= strtoull(backAt, nullptr, 10)) {
+            backAt = nullptr;
+            chooseBack = port.SoloBack();
+        }
+        // solo: the main menu's music, a loop beside the portraits (assets/solo/ui/music.py), from its beginning each time one comes there from a fight; it goes on
+        // through character select and dies away in 0.4 s as the fight begins (the user). The menu's pulse follows what is heard of it
+        if (audio && g_solo.arcade && !getenv("SOLO_FILM")) {
+            struct Tune {
+                std::vector<int16_t> samples, opening; // (opening: its first bar, as the program begins)
+                uint32_t frames = 0, beats = 0;
+                SDL_AudioStream *stream = nullptr;
+                uint64_t given = 0, last = 0;
+                double level = 0;
+            };
+            static Tune tune = [] {
+                Tune t;
+                std::ifstream in(port::TextPath(g_solo.portraits).parent_path() / "solo_music.bin", std::ios::binary);
+                char mark[4] = {};
+                if (in.read(mark, 4) && !memcmp(mark, "SMUS", 4) && in.read(reinterpret_cast<char *>(&t.frames), 4) && in.read(reinterpret_cast<char *>(&t.beats), 4) && t.frames > 4800 && t.frames < 48000 * 600 && t.beats) {
+                    t.samples.resize(static_cast<size_t>(t.frames) * 2);
+                    if (!in.read(reinterpret_cast<char *>(t.samples.data()), static_cast<std::streamsize>(t.samples.size() * 2))) {
+                        t.samples.clear();
+                    }
+                }
+                // (its first two and a half beats are the next bar's, whose drums run on there without a hole, the rest its own: loop 1, measured by half beats.) (Only the beat at first, the rest as through a wall, and it opens up until all of it is there with the name's band: the user liked that; never quieter on the way:
+                // a near-silence before the band was "it went quiet and it stopped then abruptly started again")
+                const size_t bar = t.samples.empty() ? 0 : t.frames * size_t{4} / t.beats;
+                // (from 800 Hz with a fifth of the music as it is, 5 dB up at first: from 220 Hz it could barely be heard, 7 to 14 dB weaker on small speakers [measured]; the user, 2026-12-29)
+                double low[2][4] = {};
+                for (size_t i = 0; i < std::min<size_t>(bar, t.frames); i++) {
+                    const double x = static_cast<double>(i) / static_cast<double>(bar), k = 1 - std::exp(-2 * 3.14159265 * 800 * std::pow(13.75, x * x) / 48000), whole = std::clamp((x - .9) * 10, .2, 1.0), louder = std::pow(10, (1 - x) / 4), other = std::clamp((.625 - x) * 180, 0.0, 1.0);
+                    for (size_t side = 0; side < 2; side++) {
+                        const double dry = t.samples[i * 2 + side] * (1 - other) + (other > 0 ? t.samples[(i + bar) % t.frames * 2 + side] : 0) * other;
+                        double v = dry;
+                        for (double &one : low[side]) {
+                            v = one += (v - one) * k;
+                        }
+                        t.opening.push_back(static_cast<int16_t>(std::clamp(std::lround((v + (dry - v) * whole) * louder), -32768l, 32767l)));
+                    }
+                }
+                return t;
+            }();
+            const uint64_t now = SDL_GetTicks();
+            static uint64_t begun = 0; // (a run was begun from the menu: up to so long until character select is there)
+            const bool onMenu = port.menu.solo.OnTitle();
+            if (onMenu) {
+                begun = now + 4000;
+            }
+            const bool select = !onMenu && g_solo.playing && g_solo.playing() && g_solo.selectSilent && g_solo.selectSilent();
+            if (select) {
+                begun = 0;
+            }
+            const bool wanted = !tune.samples.empty() && (onMenu || select || now < begun);
+            if (wanted && !tune.stream) {
+                const SDL_AudioSpec spec = {SDL_AUDIO_S16, 2, 48000};
+                tune.stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
+                if (tune.stream) {
+                    SDL_ResumeAudioStreamDevice(tune.stream);
+                }
+                menuTune = tune.stream;
+            }
+            if (tune.stream && (wanted || tune.level > 0)) {
+                if (wanted && tune.level < 1) { // (begun again, also out of its dying away)
+                    SDL_ClearAudioStream(tune.stream);
+                    tune.given = 0;
+                }
+                tune.level = wanted ? 1 : std::max(0.0, tune.level - static_cast<double>(now - tune.last) / 400);
+                SDL_SetAudioStreamGain(tune.stream, port.menu.muted || audioLog ? 0.0f : static_cast<float>((10 - FeatureValue("solo_volume")) / 10.0 * (10 - cps3recomp::MusicDown()) / 10.0 * tune.level * tune.level));
+                while (tune.level > 0 && SDL_GetAudioStreamQueued(tune.stream) < 48000 * 4) { // (a second: a run being begun holds the window up for 0.34 s at a time [measured])
+                    const bool opens = tune.given < tune.opening.size() / 2;
+                    const uint32_t at = static_cast<uint32_t>(tune.given % tune.frames), many = std::min<uint32_t>(2400, (opens ? static_cast<uint32_t>(tune.opening.size() / 2) : tune.frames) - at);
+                    if (!SDL_PutAudioStreamData(tune.stream, (opens ? tune.opening : tune.samples).data() + static_cast<size_t>(at) * 2, static_cast<int>(many * 4))) {
+                        break;
+                    }
+                    tune.given += many;
+                    if (!opens) { // (only once)
+                        tune.opening.clear();
+                    }
+                }
+                if (tune.level <= 0) {
+                    SDL_ClearAudioStream(tune.stream);
+                }
+            }
+            tune.last = now;
+            // (heard: what was given less what still waits, and the device's own block)
+            g_solo.beat = wanted && tune.stream ? std::max(0.0, static_cast<double>(tune.given) - SDL_GetAudioStreamQueued(tune.stream) / 4.0 - audioFrames) / tune.frames * tune.beats / 4 : -1;
+            port.menu.solo.Beat(g_solo.beat);
+            if (static const bool told = getenv("SOLO_BEAT") != nullptr; told && wanted) { // (the checks: the pulse against the clock)
+                fprintf(stderr, "beat %llu %.4f %s\n", static_cast<unsigned long long>(now), g_solo.beat, onMenu ? "menu" : select ? "select" : "between");
+            }
         }
         if (port.menu.solo.IsOpen()) { // solo: its menus' time goes on (the fades, the title's blink), and what they ask for is done
             port.menu.solo.fullScreen = IsFullScreen(window);
@@ -1938,6 +2243,7 @@ int RunWindowed(Port &port) {
             static uint64_t filmed = 0;
             if (film) {
                 filmed++;
+                filmTicks = filmed;
                 for (const char *at = film; at && *at; at = strchr(at, ',') ? strchr(at, ',') + 1 : nullptr) {
                     if (const char *const colon = strchr(at, ':'); colon && strtoull(at, nullptr, 10) == filmed) {
                         const char key = colon[1];
@@ -1951,12 +2257,11 @@ int RunWindowed(Port &port) {
                 }
                 menuDirty = true;
             }
-            const SoloMenu::Do what = buttonSetup.IsOpen() ? SoloMenu::Do::None : port.menu.solo.Step(film ? 1000 + filmed * 1000 / 60 : SDL_GetTicks());
+            port.SoloAhead(port.menu.solo.TakeAhead());
+            const SoloMenu::Do what = port.menu.solo.Step();
             menuDirty = port.menu.solo.Dirty() || menuDirty;
             const SoloMenu::Blip blip = port.menu.solo.TakeBlip();
-            if (what == SoloMenu::Do::Buttons) {
-                port.buttonSetupAsked = true;
-            } else if (what == SoloMenu::Do::FullScreen) {
+            if (what == SoloMenu::Do::FullScreen) {
                 GoFullScreen(window, !IsFullScreen(window));
                 if (!port.opt.settingsPath.empty() && !getenv("CPS3RECOMP_WINDOW_SHOT")) { // (kept: the launcher starts it so the next time)
                     recomp::Ini settings(port.opt.settingsPath);
@@ -1972,33 +2277,34 @@ int RunWindowed(Port &port) {
                 heldAtClose = previousPad;
             }
             playBlip(blip);
-            // The main menu's music: the game's own sound driver, played on by itself (solo_flow.cpp), a little ahead of the
-            // device, which sets the pace
+            for (const ui::Heard sound : port.menu.solo.TakeSounds()) {
+                playNoise(sound);
+            }
             // The pause menu's: the game's, going on, its highs taken off (solo_sound.h)
             const bool title = port.menu.solo.OnTitle(), paused = !title && port.menu.solo.IsOpen() && g_solo.pauseMusic;
             if (title) {
+                g_solo.between = true; // (from here to character select nothing goes black)
                 pauseFilter.Reset();
             }
-            if (title && !onTitle && audio) { // (come from play: that rings out, then the menu's music comes in)
+            static const bool measuring = getenv("SOLO_SOUNDS"); // (the checks: the game's own songs to a file, solo_flow.cpp; it ends the program itself)
+            while (measuring && title && g_solo.menuMusic) {
+                g_solo.menuMusic(*port.machine, menuMusic);
+            }
+            if (title && !onTitle && audio) { // (come from play: that rings out)
                 menuMusic.clear();
                 seam.Cut(menuMusic);
                 SDL_PutAudioStreamData(audio, menuMusic.data(), static_cast<int>(menuMusic.size() * sizeof(int16_t)));
             }
             onTitle = title;
-            if (audio && ((title && g_solo.menuMusic) || paused)) {
+            if (audio && paused) {
                 const auto waiting = [&] { return SDL_GetAudioStreamQueued(audio) / (4.0 * Machine::kSampleRate); };
                 SDL_SetAudioStreamGain(audio, port.menu.muted || audioLog ? 0.0f : (10 - FeatureValue("solo_volume")) / 10.0f);
                 SDL_SetAudioStreamFrequencyRatio(audio, 1.0f);
                 for (int n = 0; n < 8 && waiting() < 0.06; n++) {
                     menuMusic.clear();
-                    (title ? g_solo.menuMusic : g_solo.pauseMusic)(*port.machine, menuMusic);
-                    if (paused) {
-                        pauseFilter.Run(menuMusic.data(), menuMusic.size() / 2, true, Machine::kSampleRate);
-                    }
-                    if (FeatureValue("mono_sound")) {
-                        MixToMono(menuMusic.data(), menuMusic.size() / 2);
-                    }
-                    seam.Run(menuMusic.data(), menuMusic.size() / 2, port.menu.solo.Leaving(), Machine::kSampleRate);
+                    g_solo.pauseMusic(*port.machine, menuMusic);
+                    pauseFilter.Run(menuMusic.data(), menuMusic.size() / 2, true, Machine::kSampleRate);
+                    seam.Run(menuMusic.data(), menuMusic.size() / 2, false, Machine::kSampleRate);
                     SDL_PutAudioStreamData(audio, menuMusic.data(), static_cast<int>(menuMusic.size() * sizeof(int16_t)));
                 }
                 drainSink();
@@ -2007,6 +2313,20 @@ int RunWindowed(Port &port) {
         if (port.menu.IsOpen() && !port.net) {
             port.RewindCountdownDrop(); // (the menu opened: the countdown after rewind is dropped)
             // (online, the game goes on, the menu drawn on its picture: Port::Shown)
+            // (filming, SOLO_FILM_AT=TICK,...: only those ticks' pictures kept, and the program over after the last)
+            static const std::vector<uint64_t> filmAt = [] {
+                std::vector<uint64_t> all;
+                for (const char *at = getenv("SOLO_FILM_AT"); at && *at; at = strchr(at, ',') ? strchr(at, ',') + 1 : nullptr) {
+                    all.push_back(strtoull(at, nullptr, 10));
+                }
+                return all;
+            }();
+            static uint64_t filmTick = 0;
+            filmTick++;
+            const bool filmWanted = filmAt.empty() || std::find(filmAt.begin(), filmAt.end(), filmTick) != filmAt.end();
+            if (!filmAt.empty() && filmTick > filmAt.back()) {
+                port.quit = true;
+            }
             // The game's picture as it was, with the menu over it: on the GPU (the menu, and what Shown puts over the
             // picture, an overlay of the menu's picture's size over the frame's picture made as large: NativeGpu::Overlay),
             // or the CPU's picture (not through a shader: the menu is drawn three times the board's size, and is not the
@@ -2049,7 +2369,7 @@ int RunWindowed(Port &port) {
                 menuPlace = {where.x, where.y, where.w, where.h, static_cast<int>(menuWidth), static_cast<int>(menuHeight)};
             }
             // (the checks, CPS3RECOMP_WINDOW_SHOT: the menu as the window shows it, to PREFIXmenu<frame>.png)
-            if (static const char *menuShot = getenv("CPS3RECOMP_WINDOW_SHOT"); menuShot && menuVersion != menuShotVersion) {
+            if (static const char *menuShot = getenv("CPS3RECOMP_WINDOW_SHOT"); menuShot && menuVersion != menuShotVersion && filmWanted) {
                 std::vector<uint32_t> pixels;
                 int w = 0, h = 0;
                 presenter.keepShown = true;
@@ -2146,16 +2466,23 @@ int RunWindowed(Port &port) {
                         static_cast<unsigned long long>(port.frame), waiting * 1000, audioLeast * 1000, ratio, audioDropped);
                 audioLeast = 1;
             }
-            // (Mono sound: what is heard only, not the video being recorded)
-            const bool mono = FeatureValue("mono_sound") != 0, opening = !pauseFilter.Open(); // solo: (just out of the pause menu)
+            const bool opening = !pauseFilter.Open(); // solo: (just out of the pause menu)
             heard.assign(made.begin(), made.end());
             if (opening) {
                 pauseFilter.Run(heard.data(), heard.size() / 2, false, Machine::kSampleRate);
             }
-            if (mono) {
-                MixToMono(heard.data(), heard.size() / 2);
-            }
             seam.Run(heard.data(), heard.size() / 2, false, Machine::kSampleRate); // solo
+            if (static const bool told = getenv("SOLO_LOUD") != nullptr; told) { // (the checks: how loud the game itself is, each half second)
+                static double sum = 0;
+                static size_t many = 0;
+                for (const int16_t v : heard) {
+                    sum += v / 32768.0 * v / 32768.0, many++;
+                }
+                if (port.frame % 30 == 0) {
+                    fprintf(stderr, "loud %llu %.0f\n", static_cast<unsigned long long>(port.frame), 10 * std::log10(sum / static_cast<double>(std::max<size_t>(many, 1)) + 1e-10));
+                    sum = 0, many = 0;
+                }
+            }
             onTitle = false;
             const std::vector<int16_t> &out = heard;
             SDL_PutAudioStreamData(audio, out.data(), static_cast<int>(out.size() * sizeof(int16_t)));
@@ -2199,12 +2526,7 @@ int RunWindowed(Port &port) {
                 }
                 const double ratio = (1.0 + std::clamp((waiting - kAudioWaiting) * 0.5, -0.02, 0.02)) * pace;
                 SDL_SetAudioStreamFrequencyRatio(music, static_cast<float>(ratio));
-                const bool mono = FeatureValue("mono_sound") != 0;
-                if (mono) {
-                    musicHeard.assign(musicMade.begin(), musicMade.end());
-                    MixToMono(musicHeard.data(), musicHeard.size() / 2);
-                }
-                const std::vector<float> &out = mono ? musicHeard : musicMade;
+                const std::vector<float> &out = musicMade;
                 SDL_PutAudioStreamData(music, out.data(), static_cast<int>(out.size() * sizeof(float)));
             }
         }
@@ -2228,7 +2550,16 @@ int RunWindowed(Port &port) {
         static const char *shotFrom = getenv("SOLO_SHOT_FROM"); // (filming: none before this frame)
         const bool shotNow = shotWanted && (!shotFrom || port.frame >= strtoull(shotFrom, nullptr, 10)) && port.frame % std::max<uint64_t>(1, shotEvery ? strtoull(shotEvery + 1, nullptr, 10) : 60) == 0;
         const int jumping = port.menu.IsOpen() || shotNow ? 0 : port.Jumping();
-        if (jumping == 2 || (FastForward() && !port.menu.IsOpen() && !shotNow)) {
+        if (!FastForward()) {
+            g_solo.between = false;
+        }
+        if (g_solo.between && FastForward() && !port.menu.IsOpen()) {
+            const int h = menuWantHeight ? menuWantHeight : 3 * Video::kHeight, w = menuWantWidth ? menuWantWidth : static_cast<int>(std::lround(h * where.w / std::max(1.0f, where.h)));
+            static std::vector<uint32_t> picture;
+            picture.resize(static_cast<size_t>(w) * h);
+            ui::Between(picture.data(), w, h);
+            presenter.Show(picture.data(), w, h, where, nullptr, false);
+        } else if (jumping == 2 || (FastForward() && !port.menu.IsOpen() && !shotNow)) {
             const int h = menuWantHeight ? menuWantHeight : 3 * Video::kHeight;
             const int w = menuWantWidth ? menuWantWidth : static_cast<int>(std::lround(h * where.w / std::max(1.0f, where.h)));
             static std::vector<uint32_t> loadingPicture;
@@ -2350,6 +2681,10 @@ int RunWindowed(Port &port) {
     if (audio) {
         SDL_DestroyAudioStream(audio);
         SDL_DestroyAudioStream(blips); // (none: nothing)
+        SDL_DestroyAudioStream(menuTune);
+        for (SDL_AudioStream *const stream : menuNoises) {
+            SDL_DestroyAudioStream(stream);
+        }
     }
     if (music) {
         SDL_DestroyAudioStream(music);

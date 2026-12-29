@@ -40,6 +40,7 @@
 #include <cstring>
 #include <ctime>
 #include <filesystem>
+#include <fstream>
 #include <iterator>
 #include <random>
 #include <set>
@@ -524,11 +525,6 @@ void RegisterPortFeatures() {
                                   {std::begin(recomp::sdl::kCrtOutputNames), std::end(recomp::sdl::kCrtOutputNames)}});
     TheGame().features.push_back({"crt_display", "Arcade monitor", "CRT screen", recomp::sdl::kCrtScreenDescription, kFeatureLauncherOnly,
                                   {std::begin(recomp::sdl::kCrtScreenNames), std::end(recomp::sdl::kCrtScreenNames)}});
-    // (mono_sound: mono_sound.h, in the frontend; only what is heard, so it is each player's own online)
-    TheGame().features.push_back({"mono_sound", "Sound", "Mono sound",
-                                  "Left and right played together, the same in both ears, so that with one earbud in you hear everything (many "
-                                  "games send some sounds to one side only). Off: stereo, as the board plays it.",
-                                  0, {}});
     // (custom_soundtrack: soundtrack.h; for a game whose sources follow its music driver: runtime/soundtrack.h)
     if (TheGame().songCount) {
         static std::string about; // (the feature keeps a pointer to it)
@@ -1142,8 +1138,84 @@ void Port::MenuAct(Menu::Action action) {
     menu.Note(error);
 }
 
+std::string Port::SoloKeptPath(int way) const {
+    return PlayerFolder() + "solo_begin" + std::to_string(way) + ".bin";
+}
+std::vector<uint8_t> Port::SoloKeptMark() const { // (this build, and the board's own memory)
+    static const std::string build = [] {
+        std::error_code none;
+        wchar_t exe[1000] = {};
+        GetModuleFileNameW(nullptr, exe, 999);
+        return std::to_string(std::filesystem::last_write_time(exe, none).time_since_epoch().count()) + " " + std::to_string(std::filesystem::file_size(exe, none));
+    }();
+    std::vector<uint8_t> mark(build.begin(), build.end());
+    const auto *board = reinterpret_cast<const uint8_t *>(machine->board.eeprom.data());
+    mark.insert(mark.end(), board, board + machine->board.eeprom.size() * sizeof(machine->board.eeprom[0]));
+    return mark;
+}
+void Port::SoloKeep() {
+    if (soloKeeps < 0 || FastForward()) {
+        return;
+    }
+    std::vector<uint8_t> state;
+    KeepState(state, false);
+    std::ofstream out(TextPath(SoloKeptPath(soloKeeps)), std::ios::binary);
+    out.write(reinterpret_cast<const char *>(soloBoard.data()), static_cast<std::streamsize>(soloBoard.size()));
+    out.write(reinterpret_cast<const char *>(state.data()), static_cast<std::streamsize>(state.size()));
+    soloKeeps = -1;
+}
+
+void Port::SoloAhead(SoloMenu::Do what) {
+    using Do = SoloMenu::Do;
+    if (what == Do::Arcade || what == Do::Training || what == Do::Sparring) {
+        soloMatch.clear();
+        (what == Do::Arcade ? g_solo.arcade : what == Do::Training ? g_solo.training : g_solo.sparring)(*machine);
+        soloBegun = true;
+        soloKeeps = what == Do::Arcade ? 0 : what == Do::Training ? 1 : 2;
+        soloBoard = SoloKeptMark();
+        std::ifstream in(TextPath(SoloKeptPath(soloKeeps)), std::ios::binary);
+        std::vector<uint8_t> kept((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        if (kept.size() > soloBoard.size() && std::equal(soloBoard.begin(), soloBoard.end(), kept.begin())) {
+            kept.erase(kept.begin(), kept.begin() + static_cast<std::ptrdiff_t>(soloBoard.size()));
+            PutBackState(kept, false);
+            SetFastForward(true);
+            soloSettles = 44;
+            soloKeeps = -1;
+        }
+        return;
+    }
+    if (soloBegun) { // (the whole way takes some 340 ms [measured], a menu's way out 400 to 1400)
+        const bool drawing = machine->drawing;
+        machine->drawing = getenv("SOLO_DRAWN") != nullptr;
+        const auto from = std::chrono::steady_clock::now();
+        int n = 0;
+        for (; (soloSettles || FastForward()) && std::chrono::steady_clock::now() < from + std::chrono::milliseconds(soloSettles ? 5 : 10); n++) {
+            RunFrame();
+            machine->audio.clear();
+            if (soloSettles) {
+                SetFastForward(--soloSettles > 0); // (the game's own code lets go of it sooner)
+            }
+        }
+        machine->drawing = drawing;
+        SoloKeep();
+        if (static const bool told = getenv("SOLO_BEAT") != nullptr; told) {
+            fprintf(stderr, "ahead %d frames %.1f ms, frame %llu fast %d\n", n, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count(), static_cast<unsigned long long>(frame), FastForward());
+        }
+    }
+}
+
 void Port::SoloAct(SoloMenu::Do what) {
     using Do = SoloMenu::Do;
+    if (soloBegun && (what == Do::Arcade || what == Do::Training || what == Do::Sparring)) {
+        soloBegun = false;
+        for (; soloSettles; soloSettles--) { // (a slow picture: what is left of it at once)
+            RunFrame();
+            machine->audio.clear();
+            SetFastForward(soloSettles > 1);
+        }
+        menu.Close();
+        return;
+    }
     switch (what) {
     case Do::Close: menu.Close(); return;
     case Do::GoOn:
@@ -1196,8 +1268,8 @@ void Port::SoloAct(SoloMenu::Do what) {
 
 bool Port::SoloBack() {
     const int at = g_solo.choosing && !net && !menu.IsOpen() ? g_solo.choosing() : 0;
-    if (at > 1 && !soloChoice[at - 1].empty()) {
-        g_solo.keepSound(*machine, [&] { PutBackState(soloChoice[at - 1], true); });
+    if (const int to = at == 5 ? 2 : at - 1; at > 1 && !soloChoice[to].empty()) { // (from the first opponent: the super art again)
+        g_solo.keepSound(*machine, [&] { PutBackState(soloChoice[to], true); });
         return true;
     }
     if (at == 1 && soloMatch.empty()) { // (choosing again within an arcade run: the pause menu is the way out, it asks first)
@@ -1216,7 +1288,7 @@ void Port::SoloAfterFrame() {
         KeepState(soloMatch, true); // (in the black between versus and the entrance)
     }
     soloMatchState = state;
-    if (const int at = g_solo.choosing ? g_solo.choosing() : 0; at) {
+    if (const int at = g_solo.choosing ? g_solo.choosing() : 0; at && at < 5) {
         // (what Back comes back to: not within a second of a press, which the game acts on only some frames after it)
         const bool pressed = (machine->players[0] | machine->players[1] | pad[0]) & (kPunch1 | kPunch2 | kPunch3 | kKick1 | kKick2 | kKick3 | kStart);
         soloIdle = pressed ? 0 : at != soloChoosing ? 60 : soloIdle + 1;
@@ -1657,10 +1729,12 @@ bool Port::Tick() {
     if (FastForward()) {
         // The game's sources are taking the game somewhere: as fast as it goes, a slice at a time
         // (no further than --frames asks)
-        for (int n = 0; n < 120 && FastForward() && (opt.frames == 0 || frame < opt.frames); n++) {
+        const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(10); // solo: (on the way from the menu, short slices, so that its picture goes on moving)
+        for (int n = 0; n < 120 && FastForward() && (opt.frames == 0 || frame < opt.frames) && (n == 0 || !g_solo.between || std::chrono::steady_clock::now() < until); n++) {
             RunFrame();
             machine->audio.clear();
         }
+        SoloKeep();
         return true;
     }
     ReplayControls();
@@ -4725,6 +4799,8 @@ bool ParseArgs(int argc, char **argv, port::Options &o) {
             o.extraRomPath = next();
         } else if (a == "--make-portraits") { // solo
             o.portraitsOut = next();
+        } else if (a == "--parts") { // solo
+            o.parts = next();
         } else if (a == "--make-side-art") {
             o.sideArtOut = next();
         } else if (a == "--art-scan") {
@@ -5152,10 +5228,7 @@ int main(int argc, char **argv) {
         settings.load();
         if (settings.get("features", "preset").empty()) {
             settings.set("features", "preset", "custom");
-            for (const char *on : {"solo_scanlines", "health_refill"}) {
-                settings.set("features", on, "1");
-            }
-            settings.set("features", "window_size", "2"); // (4x)
+            settings.set("features", "health_refill", "1");
             settings.save();
         }
     }
@@ -5164,10 +5237,14 @@ int main(int argc, char **argv) {
         p.opt.features = "widescreen,widescreen_walls,wide_hud,free_play,skip_intro,arcade_timing";
         p.opt.settingsPath.clear();
         p.opt.eepromPath.clear();
-        p.opt.keys = "30:ctraining_start";
-        p.opt.frames = 2400;
-        port::KeepPortraits();
+        if (p.opt.parts.empty()) {
+            p.opt.keys = "30:ctraining_start";
+            p.opt.frames = 2400;
+            port::KeepPortraits();
+            port::StartParts(p.opt);
+        }
     }
+    std::string partsMissing; // (what of the rest could not be made)
     if (!p.Init(error)) {
         SayFailed(p.opt, argc == 1 ? error + "\n\nStart the game with its launcher (" GAME_ID "-launcher), which passes it your ROM set." : error);
         return 1;
@@ -5195,6 +5272,13 @@ int main(int argc, char **argv) {
         p.zoom.Set(p.opt.zoom, std::clamp(p.opt.zoomPlayer, 0, +port::Zoom::kBoth));
     }
     if (!p.opt.portraitsOut.empty()) {
+        if (int which = 0, of = 1; !p.opt.parts.empty()) {
+            const bool good = sscanf(p.opt.parts.c_str(), "%d/%d", &which, &of) == 2 && which >= 0 && of > which && port::MakeParts(p, p.opt.portraitsOut, which, of, partsMissing);
+            if (!good) {
+                fprintf(stderr, "parts: %s\n", partsMissing.c_str());
+            }
+            return good ? 0 : 6;
+        }
         p.playMovie = port::PortraitsMovie();
         p.opt.moviePlay = "-";
     }
@@ -5231,6 +5315,7 @@ int main(int argc, char **argv) {
         // presenter of its own; every Nth, the CPU's picture is shown the old way (Show) too, the two read back, compared
         // and written: P000123.png the GPU's, P000123-cpu.png the CPU's. Reported at the end)
         static const bool compare = getenv("CPS3RECOMP_PRESENT_COMPARE") != nullptr && p.opt.presentEvery;
+        static const uint64_t presentFrom = getenv("SOLO_PRESENT_FROM") ? strtoull(getenv("SOLO_PRESENT_FROM"), nullptr, 10) : 0; // (solo: no pictures before)
         port::Presenter twin;
         int twinWidth = 0, twinHeight = 0;
         uint64_t twinFrames = 0, twinDifferent = 0, twinNative = 0, twinPixels = 0;
@@ -5283,7 +5368,7 @@ int main(int argc, char **argv) {
                     }
                 }
                 twinNative += shown ? 1 : 0;
-                if (p.frame % p.opt.presentEvery == 0) {
+                if (p.frame % p.opt.presentEvery == 0 && p.frame >= presentFrom) {
                     char path[512];
                     snprintf(path, sizeof(path), "%s%06llu", p.opt.presentPrefix.c_str(), static_cast<unsigned long long>(p.frame));
                     std::vector<uint32_t> cpuShown;
@@ -5414,11 +5499,14 @@ int main(int argc, char **argv) {
         return EndSideArt(p);
     }
     if (!p.opt.portraitsOut.empty()) { // solo
+        if (!port::JoinParts(p.opt.portraitsOut, partsMissing)) {
+            fprintf(stderr, "parts: %s\n", partsMissing.c_str());
+        }
         if (std::string why; !port::WritePortraits(p.opt.portraitsOut, why)) {
             fprintf(stderr, "portraits: %s\n", why.c_str());
             return 6;
         }
-        return 0;
+        return partsMissing.empty() && port::PartsMade(p.opt.portraitsOut) ? 0 : 6; // (6: the game plays without them)
     }
     cps3recomp::EndNativeGpu();
     p.Finish();

@@ -103,8 +103,9 @@ bool PutPortrait(std::vector<uint8_t> &out, const std::string &key, const std::v
     Mask on(px.size());
     for (int y = 0; y < kHigh; y++) {
         for (int x = 0; x < kWide; x++) {
-            px[g.At(x, y)] = drawn[static_cast<size_t>(y + 32) * 512 + static_cast<size_t>(x + 64)] & kColour;
-            on[g.At(x, y)] = px[g.At(x, y)] != 0;
+            const uint32_t c = drawn[static_cast<size_t>(y + 32) * 512 + static_cast<size_t>(x + 64)];
+            px[g.At(x, y)] = c & kColour;
+            on[g.At(x, y)] = c != 0;
         }
     }
     const Mask was = on;
@@ -113,7 +114,12 @@ bool PutPortrait(std::vector<uint8_t> &out, const std::string &key, const std::v
         for (int y = 0; y < kHigh; y++) {
             for (int x = 0; x < kWide; x++) {
                 const int n = Beside(g, before, x, y);
-                on[g.At(x, y)] = before[g.At(x, y)] ? n > 1 : n >= 3;
+                int round = 0; // (of the eight round it: a bump on an edge has three, a thin line one or two: Oro's hair stays whole)
+                for (int k = 0; k < 9; k++) {
+                    const int a = x + k % 3 - 1, b = y + k / 3 - 1;
+                    round += k != 4 && g.In(a, b) && before[g.At(a, b)];
+                }
+                on[g.At(x, y)] = before[g.At(x, y)] ? n > 1 || (round > 0 && round < 3) : n >= 3;
             }
         }
     }
@@ -251,12 +257,87 @@ void PutFace(std::vector<uint8_t> &out, const std::vector<uint32_t> &drawn) {
     Put(out, px.data(), px.size());
 }
 
+// Gill's (solo_screens.cpp, MakeGill): the picture of the page after his fight, turned to the right as the others look; his face off the life bar,
+// without the bar's plate, its white edge and its red frame (as assets/solo/ui/gill.py did it first)
+bool PutGill(std::vector<uint8_t> &out, const std::vector<uint32_t> &page, const std::vector<uint32_t> &bar) {
+    int left = 512, right = -1;
+    std::vector<uint32_t> colours;
+    for (int y = 32; y < 240; y++) {
+        for (int x = 0; x < 512; x++) {
+            if (const uint32_t c = page[static_cast<size_t>(y) * 512 + x]) {
+                left = std::min(left, x), right = std::max(right, x);
+                colours.push_back(c);
+            }
+        }
+    }
+    std::sort(colours.begin(), colours.end());
+    colours.erase(std::unique(colours.begin(), colours.end()), colours.end());
+    if (right < left || colours.size() > 255) {
+        return false;
+    }
+    std::array<uint32_t, 256> table{};
+    std::copy(colours.begin(), colours.end(), table.begin() + 1);
+    const uint16_t size[2] = {static_cast<uint16_t>(right - left + 1), 208};
+    Put(out, "gill\0\0\0", 8);
+    Put(out, size, 2);
+    Put(out, table.data(), table.size());
+    for (int y = 32; y < 240; y++) {
+        for (int x = right; x >= left; x--) {
+            const uint32_t c = page[static_cast<size_t>(y) * 512 + x];
+            out.push_back(c ? static_cast<uint8_t>(std::lower_bound(colours.begin(), colours.end(), c) - colours.begin() + 1) : 0);
+        }
+    }
+    const Grid g = {36, 21}; // (its place on the bar: from 6, 13)
+    const auto dot = [&](int x, int y) { return bar[static_cast<size_t>(y + 13 + 32) * 512 + static_cast<size_t>(x + 6)]; };
+    Mask plate(36 * 21), behind(36 * 21);
+    std::vector<std::pair<int, int>> todo;
+    for (int y = 0; y < g.h; y++) {
+        for (int x = 0; x < g.w; x++) {
+            const uint32_t c = dot(x, y);
+            const int r = c & 255, green = c >> 8 & 255, b = c >> 16 & 255;
+            const bool shade = r >= 160 && r <= 184 && r - green == 32 && b >= 120 && b <= 152; // (the plate's own shade, measured in this fight)
+            plate[g.At(x, y)] = !c || shade || ((c & 255) > 185 && (c >> 8 & 255) > 200 && (c >> 16 & 255) > 205);
+            if (x == 0 || y == 0 || x == g.w - 1 || y == g.h - 1) {
+                todo.emplace_back(x, y);
+            }
+        }
+    }
+    while (!todo.empty()) {
+        const auto [x, y] = todo.back();
+        todo.pop_back();
+        if (g.In(x, y) && plate[g.At(x, y)] && !behind[g.At(x, y)]) {
+            behind[g.At(x, y)] = 1;
+            for (const auto &[a, b] : {std::pair{x + 1, y}, {x - 1, y}, {x, y + 1}, {x, y - 1}}) {
+                todo.emplace_back(a, b);
+            }
+        }
+    }
+    std::vector<uint32_t> face(static_cast<size_t>(kFaceWide) * kFaceHigh);
+    for (int y = 0; y < g.h; y++) {
+        for (int x = 0; x < g.w; x++) {
+            const uint32_t c = dot(x, y) | 0xFF000000u;
+            const int r = c & 255, green = c >> 8 & 255, b = c >> 16 & 255;
+            const double u = (x - 17.5) / 17.6, v = (y + 4 - 13.5) / 12.6;
+            if (!behind[g.At(x, y)] && u * u + v * v <= 1 && (u * u + v * v < .55 || (!(r > 185 && green > 185 && b > 185) && !(r > 100 && green < 45 && b < 45)))) {
+                face[static_cast<size_t>(y + 4) * kFaceWide + static_cast<size_t>(x)] = c;
+            }
+        }
+    }
+    Put(out, face.data(), face.size());
+    return true;
+}
+
 } // namespace
 
 namespace port {
 
 void KeepPortraits() {
-    cps3recomp::g_solo.portraitDrawn = [](const char *key, const std::vector<uint32_t> &drawn, bool face) { (face ? g_faces : g_portraits)[key] = drawn; };
+    cps3recomp::g_solo.portraitDrawn = [](const char *key, const std::vector<uint32_t> &drawn, bool face) {
+        (face ? g_faces : g_portraits)[key] = drawn;
+        if (const char *folder = getenv("SOLO_KEEP_DRAWN"); folder && !face) { // (the checks: as the game drew it, 512 x 288)
+            std::ofstream(std::filesystem::u8path(std::string(folder) + "/" + key + ".raw"), std::ios::binary).write(reinterpret_cast<const char *>(drawn.data()), static_cast<std::streamsize>(drawn.size() * 4));
+        }
+    };
 }
 
 // The controls that take the cursor over everyone: a press every 45 frames once character select is open
@@ -276,7 +357,7 @@ bool WritePortraits(const std::string &path, std::string &error) {
     Put(out, &count, 1);
     for (const auto &[key, drawn] : g_portraits) {
         const auto face = g_faces.find(key);
-        if (face != g_faces.end() && PutPortrait(out, key, drawn)) {
+        if (key != "gill" && face != g_faces.end() && PutPortrait(out, key, drawn)) {
             PutFace(out, face->second);
             count++;
         }
@@ -284,6 +365,9 @@ bool WritePortraits(const std::string &path, std::string &error) {
     if (count != kFighters) {
         error = std::to_string(count) + " portraits of " + std::to_string(kFighters);
         return false;
+    }
+    if (const auto page = g_portraits.find("gill"), bar = g_faces.find("gill"); page != g_portraits.end() && bar != g_faces.end() && PutGill(out, page->second, bar->second)) {
+        count++;
     }
     memcpy(out.data() + 8, &count, 4);
     // (whole or not at all: written beside it first)

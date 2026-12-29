@@ -20,3 +20,4 @@ build-cfg.log
 
 # (the player's own logo picture, taken in by assets/solo/own_logo.py)
 /cps3recomp/port/solo_logo_own.inc
+assets/solo/ui/*.npz

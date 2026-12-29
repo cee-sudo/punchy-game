@@ -17,6 +17,7 @@
 #include <random>
 
 namespace cps3recomp {
+bool ChoosingRival(); // (solo_screens.cpp)
 void StateLoaded(); // (recomp.cpp)
 const char *FighterName(int player); // battle.cpp
 void SoloMix(Machine &m, std::vector<int16_t> &out); // solo_mix.cpp
@@ -40,7 +41,7 @@ constexpr int kGiveUp = 3000;
 constexpr uint32_t kSoundFrame = 0x0613A408; // the driver's frame (sound_driver.cpp)
 constexpr uint32_t kSoundData = 0x02079C6C;  // long: its data, 0 until it is set up (music.cpp)
 constexpr int kSoundReady = 60;              // frames run after that before a song is asked for
-constexpr int kMenuSongs[] = {10, 30, 26, 22, 20}; // the "Menu music" choices' songs (music.cpp's list), New York first, after "Random"
+constexpr int kMenuSongs[] = {10, 30, 26, 22, 20}; // (music.cpp's list: New York, Dudley, Elena, Makoto, Ibuki)
 struct {
     int ready = 0;
     int song = -1; // asked for now (0: none)
@@ -48,15 +49,13 @@ struct {
 } g_music;
 void MenuMusic(Machine &m, std::vector<int16_t> &out) {
     constexpr int kSongs = static_cast<int>(std::size(kMenuSongs));
-    const int choice = FeatureValue("solo_menu_music"); // (0 random, then the songs, then off)
-    static const int today = [] { // (random: one for as long as the program runs, and never the last time's again)
+    static const int today = [] { // (one for as long as the program runs, and never the last time's again)
         std::mt19937 dice{std::random_device{}()};
         const int last = FeatureValue("solo_last_song"), next = last ? 1 + (last - 1 + 1 + static_cast<int>(dice() % (kSongs - 1))) % kSongs : 1 + static_cast<int>(dice() % kSongs);
         SetFeatureValue("solo_last_song", next);
         return next;
     }();
-    const int place = choice ? choice : today;
-    const int song = place <= kSongs ? kMenuSongs[place - 1] : 0;
+    const int song = kMenuSongs[today - 1];
     if (g_music.ready < kSoundReady) { // (the board's start, unseen and unheard)
         const bool drawing = m.drawing;
         m.drawing = false;
@@ -77,6 +76,7 @@ void MenuMusic(Machine &m, std::vector<int16_t> &out) {
         int from = 0, to = 0, frames = 0;
         if (sscanf(asked, "%399[^,],%d,%d,%d", path, &from, &to, &frames) == 4) {
             if (FILE *f = fopen(path, "wb")) {
+                m.ram()[0x79C5B] = 1; // (stereo, as in play: board.cpp sets it later than this)
                 for (int n = from; n <= to; n++) {
                     g.Call(sfiii3::program::kSoundStopAll.address);
                     g.R(4) = static_cast<uint32_t>(n);
@@ -113,7 +113,7 @@ void MenuMusic(Machine &m, std::vector<int16_t> &out) {
     constexpr double kCutoff = 5000, kLoud = 0.85, kPi = 3.14159265358979;
     static const double w = std::tan(kPi * kCutoff / native::Mixer::kRate), n = 1 / (1 + std::sqrt(2.0) * w + w * w);
     static const double b0 = w * w * n, a1 = 2 * (w * w - 1) * n, a2 = (1 - std::sqrt(2.0) * w + w * w) * n;
-    const double loud = kLoud * SoloSongGain(song) * (10 - FeatureValue("solo_music_volume")) / 10;
+    const double loud = kLoud * SoloSongGain(song);
     for (size_t i = 0; i < made.size(); i++) {
         auto &z = g_music.filter[i & 1];
         const double in = made[i] * loud, heard = b0 * in + z[0];
@@ -191,14 +191,24 @@ constexpr int kAsksContinue = 7;
 
 struct {
     bool on = false;   // on its way to character select, unseen
-    int frames = 0, wait = 0;
+    int frames = 0, wait = 0, after = 0;
     bool run = false;  // an arcade run started from the menus is on
     int ended = 0;     // frames since the game last said it is played
     int asked = 0;     // frames the game has asked whether to continue
     bool goOn = false; // ... and the player has said yes
 } g_go;
 
+// The stage picked in the menus for sparring and practice (the menu's "stage" feature's number: training.cpp; 0: the game's own choice)
+int g_stage = 0;
+void TakeStage() {
+    static std::mt19937 dice{std::random_device{}()};
+    constexpr int kCount = static_cast<int>(std::size(kSoloStages));
+    const int at = std::clamp(FeatureValue("solo_stage"), 0, kCount - 1);
+    g_stage = kSoloStages[at].stage ? kSoloStages[at].stage : kSoloStages[dice() % (kCount - 1)].stage; // (the last: any of the others)
+}
+
 void StartArcade(Machine &m) {
+    g_stage = 0;
     StopSparring();
     EndSessionFeatures();
     m.Reset();
@@ -212,18 +222,21 @@ void StartArcade(Machine &m) {
     SetFastForward(true);
 }
 void StartTraining(Machine &m) {
+    TakeStage();
     StopSparring();
     g_go = {};
     g_music = {};
     session::StartSession(m);
 }
 void StartSpar(Machine &m) {
+    TakeStage();
     g_go = {};
     g_music = {};
     EndSessionFeatures();
     StartSparring(m);
 }
 void Stop(Machine &m) {
+    g_stage = 0;
     StopSparring();
     g_go = {};
     g_music = {};
@@ -234,17 +247,29 @@ void Stop(Machine &m) {
 }
 } // namespace
 
+int SoloStageNow() {
+    return g_stage;
+}
+
 // Whether the board's start-up is being gone through for the menus, or play is on: the port's own skip of it stays out of it
 bool SoloGoing() {
     return g_go.on || g_go.run;
 }
 
 void SoloFlowBeforeFrame(Machine &m) {
+    if (static const char *begin = getenv("SOLO_START"); begin && m.frame > 5) { // (the checks: a, t or s: arcade, practice or sparring begun as the menus begin them)
+        const char what = *begin;
+        begin = nullptr;
+        what == 'a' ? StartArcade(m) : what == 't' ? StartTraining(m) : StartSpar(m);
+        return;
+    }
     if (g_go.on) {
         g_go.frames++;
         const bool joined = Ram8(sfiii3::kSelectState[0]) >= 1;
         m.players[0] = m.players[1] = 0;
-        if (joined || g_go.frames > kGiveUp) {
+        if (joined && FastForward() && g_go.after++ < 40) { // (the board's own way in, out of black through a grid: unseen, character select comes in by itself)
+            g_go.run = true;
+        } else if (joined || g_go.frames > kGiveUp) {
             g_go.on = false;
             g_go.run = joined;
             SetFastForward(false);
@@ -265,7 +290,7 @@ void SoloFlowBeforeFrame(Machine &m) {
             m.players[0] = g_go.goOn && g_go.asked % 16 < 6 ? kStart : 0;
         }
         if (const int state = Ram8(sfiii3::kSelectState[0]); state >= 2 && state <= 4 && Ram8(sfiii3::kMatchState) == 0) {
-            m.players[0] = session::OnePress(m.players[0]);
+            m.players[0] = session::OwnTaps(m.players[0], m.frame);
         }
         // The run over (no more continues, or won): not the arcade's own show, but the menus again
         g_go.ended = Ram8(kPlaying) ? 0 : g_go.ended + 1;
@@ -279,14 +304,20 @@ void SoloFlowBeforeFrame(Machine &m) {
 void RegisterSolo(Game &game) {
     game.features.push_back({"solo_volume", "Sound", "Volume", "How loud the game is.", 0,
                              {"100%", "90%", "80%", "70%", "60%", "50%", "40%", "30%", "20%", "10%", "Off"}});
-    game.features.push_back({"solo_menu_music", "Sound", "Menu music", "The song of the main menu.", 0,
-                             {"Random", "New York", "Dudley", "Elena", "Makoto", "Ibuki", "Off"}});
-    game.features.push_back({"solo_last_song", "Sound", "Last menu song", "What Random played last time, so that it picks another.", 0,
+    game.features.push_back({"solo_music_level", "Sound", "Music volume", "How loud the music is, in the menus and in fights.", 0, // (runtime/solo_volume.h)
+                             {"80%", "70%", "60%", "50%", "40%", "30%", "20%", "10%", "Off", "100%", "90%"}});
+    // (not under its old name, solo_scanlines: that is still saved as on in many settings, and it is off until asked for: the user, 2026-12-28)
+    game.features.push_back({"solo_lines", "Display", "Scanlines", "Thin dark lines across the picture, the same as Fightcade's.", 0, {"Off", "On"}});
+    game.features.push_back({"solo_last_song", "Sound", "Last menu song", "The main menu's song last time, so that it is another.", 0,
                              {"None", "New York", "Dudley", "Elena", "Makoto", "Ibuki"}});
-    game.features.push_back({"solo_scanlines", "Display", "Scanlines", "Thin dark lines across the picture, the same as Fightcade's.", 1, {"Off", "On"}});
+    std::vector<const char *> stages;
+    for (const SoloStage &one : kSoloStages) {
+        stages.push_back(one.name);
+    }
+    game.features.push_back({"solo_stage", "Stage", "Stage", "Where sparring and practice are.", 0, stages});
     for (const auto &[name, words] : {std::pair{"solo_last_me", "Last fighter"}, std::pair{"solo_last_them", "Last opponent"}}) { // (by their place in kSoloGrid)
         game.features.push_back({name, "Game", words, "Where character select begins.", 0,
-                                 {"None", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20"}});
+                                 {"None", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24"}});
     }
     RegisterSoloMix(game);
     RegisterSparring(game);
@@ -311,7 +342,7 @@ void RegisterSolo(Game &game) {
         }
         const int mine = Ram8(sfiii3::kSelectState[0]), theirs = Ram8(sfiii3::kSelectState[1]);
         const auto part = [](int state) { return state == 2 ? 1 : state == 3 || state == 4 ? 2 : 0; };
-        return mine != 5 ? part(mine) : session::InSession() && part(theirs) ? 2 + part(theirs) : 0;
+        return mine != 5 ? part(mine) : session::InSession() && part(theirs) ? 2 + part(theirs) : ChoosingRival() ? 5 : 0;
     };
     g_solo.matchState = [] { return static_cast<int>(Ram8(sfiii3::kMatchState)); };
     g_solo.playing = [] { return g_go.run || session::InSession() || SparringOn(); };

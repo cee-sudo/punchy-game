@@ -215,6 +215,11 @@ struct Video {
     std::vector<ListHead> lists;
     // The frame's objects, made from the heads at the object DMA (FlattenObjects): what is drawn until the next
     std::vector<Object> objects;
+    // solo: where the fight's camera is in the stage as this frame's objects were made (`stage`: the game's own stage shows,
+    // its number; -1: none): for a 3D stage drawn in its place (port/stage3d.h). Not in a save state
+    struct Camera {
+        int x = 0, y = 0, stage = -1, quakeX = 0, quakeY = 0; // (quake: the frames left of the stage's shake)
+    } camera;
     // (the check: this frame's palette events as the rewrites made them)
     std::vector<PaletteEvent> paletteEvents;
     void Serialize(Archive &ar);

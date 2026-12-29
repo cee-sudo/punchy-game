@@ -73,10 +73,9 @@ constexpr const char *kPage = "Training mode";
 
 void Register(const Description &description);
 void StartSession(Machine &machine);
-// solo: what is held at character select, for the game: a button counts only when none has been held for a fifth of a second
-// (an arcade stick's turbo or a worn switch gives several presses 40-60 ms apart for one: measured on the user's, 2026-12-25;
-// they chose the fighter, the super art and the partner in one go). For the choice of characters only, never in a fight
-uint16_t OnePress(uint16_t held);
+// solo: what is held at character select, for the game: every tap, but for a switch's own false ones (runtime/taps.h: they chose
+// the fighter, the super art and the partner in one go). For the choice of characters only, never in a fight
+uint16_t OwnTaps(uint16_t held, uint64_t frame);
 bool InSession();
 // On the way to a session's character choice (it runs the game unseen meanwhile)
 bool Booting();

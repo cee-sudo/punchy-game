@@ -13,6 +13,7 @@
 
 #include <array>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 namespace cps3recomp::native {
@@ -104,7 +105,33 @@ struct Frame {
     // tile), a tilemap's line's the object that put it there; kNoObject: none (a filled end). For the scene export too
     static constexpr uint16_t kNoObject = 0xFFFF;
     std::vector<uint16_t> tileObject;
+    // solo: a 3D stage under this frame's tiles (which are then without the game's own stage), and where the fight's camera
+    // is: the picture's middle across the stage and how far up, and how far off centre the world is drawn (port/stage3d.h)
+    bool scene = false;
+    bool sceneBehind = false; // (some of the tiles go behind it, where it has holes: those of producer 3)
+    int sceneX = 0, sceneY = 0, sceneShift = 0;
+    float sceneComes = 0;   // (as a match opens, how much of its way the thing that comes in then has yet to go: 1 to 0; Machine::SceneComes)
+    uint32_t sceneTime = 0; // (the game's frames since the stage came on: what moves in it goes by that, so it stands still with the game)
+    // ... the fighters' shadows (and whatever else has one), taken out of the tiles and drawn round on the 3D floor: the
+    // columns of the picture each begins and ends at
+    static constexpr int kSceneShadows = 8;
+    struct {
+        int left, right;
+    } sceneShadow[kSceneShadows] = {};
+    int sceneShadows = 0;
+    int sceneQuakeX = 0, sceneQuakeY = 0; // (the shake of a heavy hit, which the stage has and the fighters do not: columns left, lines up)
 };
+// solo: the 3D stage: its file, the stage of the game's it is shown in place of (-1: all), and which objects are the game's
+// own stage (null: no 3D stage)
+struct SceneStage {
+    std::string file;
+    int stage = -1;
+    bool (*own)(const Object &object) = nullptr;
+    bool (*behind)(const Object &object) = nullptr; // (what the game shows through the stage's holes; none: nothing)
+    bool off = false; // (the game's own stage after all, to compare)
+    bool (*entrance)() = nullptr; // (a match opens: its fighters come in)
+};
+inline SceneStage g_scene;
 // Which of a frame's objects are drawn (none: all): a rule on each object, with its context. For a frame made of two
 // producers' layers (a guest stage's under the game's: docs/NATIVE.md), each producer's part.
 using KeepObject = bool (*)(const void *context, const Object &o, uint32_t index); // (index: its place in the frame's objects)
@@ -149,7 +176,7 @@ inline bool InFront(uint8_t priority, int front) {
 bool AddGuest(const Video &guest, const uint8_t *guestSpriteRam, Frame &f, KeepObject keep, const void *keepContext);
 // The blend's scales of a palette's 16 banks against its first (Rasteriser::Blended's, all of them): three a bank, red
 // first, in 256ths (a GPU draws a game's blend over a guest's colour with them)
-void BlendScales(const uint16_t *colours, uint32_t scales[16][3]);
+void BlendScales(const uint16_t *colours, uint32_t scales[16][3], uint32_t from = 1); // (`from`: over which colours)
 
 // The picture (0x00BBGGRR) from the interface: the draw list, the textures and palette, the tilemaps and line scroll
 // tables in sprite RAM (the game's own memory, 512 KB big-endian) and the text layer's map and characters (SS RAM, the

@@ -8,7 +8,7 @@
 
 <p><img src="pictures/clip.webp" width="760" alt="The game in motion: four fights"></p>
 
-Version 0.4<br>
+Version 0.5.1<br>
 **World Tour is in progress!**<br><br>
 [How to install](#download) &nbsp;·&nbsp; [YouTube](https://www.youtube.com/@3SDEV)
 
@@ -22,9 +22,9 @@ Version 0.4<br>
 1. **[Download Launcher.zip](https://github.com/cee-sudo/punchy-game/releases/latest/download/Launcher.zip)** and unzip it anywhere.
 2. Open **Third Strike.exe**.
 3. Choose your own copy of the game (not included): *Street Fighter III 3rd Strike: Fight for the Future* (**Japan 990512, NO CD**), as `sfiii3nr1.zip`. If you play on Fightcade, it's found by itself.
-4. Press **PLAY**.
+4. Press **Play**.
 
-Windows may say it doesn't know the program. That's because it's new and not signed. When there's a new version, a green arrow appears at the top of the launcher. Press it, and the launcher and the game are updated. To know that, it asks GitHub when it opens, and it sends nothing about you.
+Windows may say it doesn't know the program. That's because it's new and not signed. When there's a new version, the launcher says so. Press **Update**, and both the launcher and the game are updated. To know that, it asks GitHub when it opens, and it sends nothing about you.
 
 <br>
 

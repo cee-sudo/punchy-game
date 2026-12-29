@@ -1,6 +1,6 @@
-0.4
-Sparring opponents now move like real players. Their footwork is learned from real matches: they step in and out, guard standing up, and stop crouching so much
-Sparring ranks are now D, C, B and A. D is the easiest
-The launcher now updates itself and the game: press the green arrow when it appears
-Choose how your sparring opponent plays, from rushing in to keeping away
-New main menu: Sparring and Practice are together in Training. Career is coming
+0.5.1
+A complete UI overhaul, with a fresh new launcher hitting the web, straight out of 1998
+The New York subway, rebuilt in full 3D! Trains thunder past while you fight.
+Gill and Shin Akuma added as playable fighters
+# In progress
+World Tour: only one stop so far, New York. The full journey is still being made.

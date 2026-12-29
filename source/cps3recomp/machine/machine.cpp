@@ -695,6 +695,7 @@ void Machine::SpriteDma() {
     uint32 out = 0;
     m_spriteCount = 0;
     m_layers = m_nextLayers; // (solo)
+    m_camera = m_nextCamera;
     m_spriteList[0] = kStop;
     for (uint32 i = 0; i < kWords; i += 4) {
         const uint32 head = SpriteRam(i);
@@ -1087,6 +1088,7 @@ void Machine::SyncNative() {
     native.textures.SetTable(m_tableAddress);
     native.registers = BoardRegisters();
     native.lists = BoardLists();
+    native.camera = m_camera; // (solo)
     native.objects.resize(m_spriteCount);
     for (uint32 i = 0; i < m_spriteCount; i++) {
         native::Object &o = native.objects[i];
