@@ -41,6 +41,8 @@ Same opponents, same difficulty, same pace. Every move, every hit and all the ti
 
 **The opponents come from replays.** So far that's recorded matches of about 100 Fightcade players, ranked D to S. Their habits are counted: how often they jump, throw, parry and block, how far apart they stand, how they move the stick. Each bot level is built from players of that level, then counted by the same tool and compared with them. Most of the recordings are from lower and middle ranks today. More high-ranked replays are the next step.
 
+**They don't replace playing people.** They're there for when you want to play alone. Computer opponents usually teach you habits that only work on computer opponents. These are meant to act enough like people that you pick up fewer of those.
+
 <details>
 <summary><b>How the data is kept clean</b></summary>
 <br>
