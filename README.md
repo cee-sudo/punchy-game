@@ -16,8 +16,9 @@ Version 0.5.6<br>
 <tr><td width="130"><b>Arcade</b></td><td width="150"><i>Finished</i></td><td>1:1 with the original opponents and difficulty.</td></tr>
 <tr><td width="130"><b>Sparring</b></td><td width="150"><i>Unfinished</i></td><td>Full matches against bots built from Fightcade replays.<br>The goal is for each bot to play the way its character is really played, and to be a tougher fight than the game's own CPU.</td></tr>
 <tr><td width="130"><b>Practice</b></td><td width="150"><i>Unfinished</i></td><td>Everything Fightcade's training script does, and more.</td></tr>
-<tr><td width="130"><b>Trials</b></td><td width="150"><i>Unfinished</i></td><td>Pick one thing to learn, like a combo, parry, hit confirm, anti-air or punish, and everything is built around learning it.<br>It shows you what to do, when and why, and what to know about your character and the one you're up against.</td></tr>
+<tr><td width="130"><b>Trials</b></td><td width="150"><i>Unfinished</i></td><td>Pick one thing to learn, like a combo, parry, hit confirm, anti-air or punish, and everything is built around learning it.</td></tr>
 <tr><td width="130"><b>World Tour</b></td><td width="150"><i>Unfinished</i></td><td>Inspired by the one in Alpha 3, with stages rebuilt in 3D. New York is the only one so far.</td></tr>
+<tr><td width="130"><b>Knowledge</b></td><td width="150"><i>Unfinished</i></td><td>What's worth knowing about your character, the one you're fighting and the game itself, all through the game, wherever it's relevant.</td></tr>
 <tr><td width="130"><b>Settings</b></td><td width="150"><i>Finished</i></td><td>All the settings you could ever want to play the game your way.</td></tr>
 </table>
 
