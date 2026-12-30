@@ -13,7 +13,7 @@ Version 0.5.4<br>
 <h2><picture><source media="(prefers-color-scheme: light)" srcset="pictures/title-2-light.png"><img src="pictures/title-2.png" height="28" alt="The game"></picture></h2>
 
 <table>
-<tr><td width="130"><b>Arcade</b></td><td>The original arcade run, with the original opponents and difficulty.<br>Widescreen, or 4:3 with scanlines.</td></tr>
+<tr><td width="130"><b>Arcade</b></td><td>1:1 with the original opponents and difficulty.<br>Widescreen, or 4:3 with scanlines.</td></tr>
 <tr><td width="130"><b>Sparring</b></td><td>Full matches against bots built from Fightcade replays.</td></tr>
 <tr><td width="130"><b>Practice</b></td><td>Hit boxes<br>Startup, recovery and advantage for every move you do<br>Parry timing, down to how early or late you were<br>Red parry and hit confirm drills<br>Slow motion, rewind and save points</td></tr>
 <tr><td width="130"><b>World Tour</b></td><td>Inspired by the one in Alpha 3, with stages rebuilt in 3D. In progress.</td></tr>
