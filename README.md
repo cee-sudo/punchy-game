@@ -34,8 +34,6 @@ Version 0.5.6<br>
 
 Windows may say it doesn't know the program. That's because it's new and not signed.
 
-When there's a new version, the launcher says so. Press **Update**, and both the launcher and the game are updated. To know that, it asks GitHub when it opens, and it sends nothing about you.
-
 <br>
 
 <a name="credits"></a>
