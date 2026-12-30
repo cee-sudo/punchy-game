@@ -32,7 +32,7 @@ constexpr Rgb kPaper{238, 234, 224}, kInk{18, 18, 20}, kHot{255, 106, 0}, kGrid{
 constexpr int kBeat = 120, kReach = 44; // (one pulse: a bar of the music, or without it so many ticks; how far the grey dots go)
 constexpr double kLean = .5; // (every slanted edge: one dot aside for two up, so that its steps are all alike: "make this line of pixels no broken", the user, 2026-12-28)
 constexpr double kTilt = 22 * kPi / 180;
-constexpr const char *kVersion = "VER 0.5.5";
+constexpr const char *kVersion = "VER 0.5.6";
 
 double Clamp(double x) {
     return std::clamp(x, 0.0, 1.0);

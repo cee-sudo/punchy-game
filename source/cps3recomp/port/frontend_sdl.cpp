@@ -143,6 +143,9 @@ namespace {
     }
     // Full screen (`full`) or a window again, either way as chosen now; a full screen of the other way becomes this one
     void GoFullScreen(SDL_Window *window, bool full) {
+        if (g_solo.title && full) {
+            SDL_SetWindowAspectRatio(window, 0, 0); // (solo: the whole screen, whatever its shape; the window's own is held below)
+        }
         g_borderless.Go(window, full, BorderlessFullScreen(), ChosenDisplay(), [](SDL_Window *w, bool entering) {
             if (entering) {
                 Arcade().SetFullscreen(w, ArcadeChosen(), true);
@@ -1930,7 +1933,16 @@ int RunWindowed(Port &port) {
                     if (size != shownSize) {
                         windowHeight = Video::kHeight * size;
                     }
-                    SDL_SetWindowSize(window, static_cast<int>(std::lround(windowHeight * windowShape(now))), windowHeight);
+                    const int across = static_cast<int>(std::lround(windowHeight * windowShape(now)));
+                    if (g_solo.title) { // solo: it grows and shrinks round its middle, so that a wide one is not off the screen
+                        int x = 0, y = 0;
+                        SDL_GetWindowPosition(window, &x, &y);
+                        SDL_SetWindowAspectRatio(window, 0, 0);
+                        SDL_SetWindowSize(window, across, windowHeight);
+                        SDL_SetWindowPosition(window, x - (across - windowWidth) / 2, y);
+                    } else {
+                        SDL_SetWindowSize(window, across, windowHeight);
+                    }
                 }
                 if (g_solo.title && now != shownColumns && port.menu.IsOpen() && !port.net) { // solo: seen at once, the game standing still
                     port.DrawAgain();
@@ -1941,6 +1953,26 @@ int RunWindowed(Port &port) {
                 shownShape = DisplayShape();
                 shownSize = size;
                 shownBezels = bezels;
+            }
+            // (solo: a window keeps the picture's shape when its edge is pulled, so there is black beside the picture only in full screen
+            // or a window as large as the screen)
+            if (g_solo.title && !offscreen) {
+                static SDL_Window *held = nullptr;
+                static float heldShape = 0;
+                const bool free = IsFullScreen(window) || (SDL_GetWindowFlags(window) & SDL_WINDOW_MAXIMIZED) || DisplayShape() == Shape::Fill || getenv("CPS3RECOMP_WINDOW_SIZE");
+                const float shape = free ? 0 : windowShape(now);
+                if (window != held || shape != heldShape) {
+                    if (int w = 0, h = 0, x = 0, y = 0; shape > 0 && SDL_GetWindowSize(window, &w, &h) && std::abs(w - std::lround(h * shape)) > 2) {
+                        // (back from a full screen in which the shape was changed: as high as it was, round its middle)
+                        const int across = static_cast<int>(std::lround(h * shape));
+                        SDL_GetWindowPosition(window, &x, &y);
+                        SDL_SetWindowSize(window, across, h);
+                        SDL_SetWindowPosition(window, x - (across - w) / 2, y);
+                    }
+                    SDL_SetWindowAspectRatio(window, shape, shape);
+                    held = window;
+                    heldShape = shape;
+                }
             }
         }
         followShader();

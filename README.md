@@ -2,8 +2,7 @@
 
 <picture><source media="(prefers-color-scheme: light)" srcset="pictures/logo-light.png"><img src="pictures/logo.png" width="620" alt="Third Strike: Solo Edition"></picture>
 
-Version 0.5.5<br>
-Everything here is a work in progress.<br>
+Version 0.5.6<br>
 <br>
 [How to install](#download) &nbsp;·&nbsp; [YouTube](https://www.youtube.com/@3SDEV)
 

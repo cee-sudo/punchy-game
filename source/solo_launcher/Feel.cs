@@ -40,7 +40,7 @@ static class Pointers {
 static class Sounds {
     public static bool Silent; // (the checks)
     public static string Last = "";
-    public const string Open = "chimes.wav", Click = "Windows Navigation Start.wav", Ding = "ding.wav", Wrong = "chord.wav", News = "ding.wav";
+    public const string Open = "chimes.wav", Click = "Windows Navigation Start.wav", Ding = "ding.wav", Wrong = "chord.wav";
     // Windows' files are far apart (measured: tada's peak -16 dB, the click's -31, ding's -34: hardly heard), so each is brought to one
     // peak, -12 dB; the click, 25 ms long and so heard as much quieter (-12: the user did not hear it; -4 and -9: too loud; -15: gone again), -12 dB; the one as it opens, chimes, soft: -18 dB (tada was annoying: the user). Kept once made; a file of another kind is played as it is
     static readonly Dictionary<string, byte[]> made = new Dictionary<string, byte[]>();

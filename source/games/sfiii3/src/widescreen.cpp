@@ -115,7 +115,7 @@ void LayersNow(native::Video &v, const uint8_t *spriteRam, int shift) {
 // 4:3 at start-up and kept so: a widescreen picture shown in it letterboxed (the play-test: "when switching to
 // widescreen in the in game menu it shrinks the display and doesnt fill the full wide area")
 int WidestPicture() {
-    return Video::kWidth + (FeatureOn("widescreen") ? 2 * kMargin : 0);
+    return Video::kWidth + (WideNow() ? 2 * kMargin : 0); // (solo: OG is 4:3 throughout, so its window is too, with no black beside it: the user, 2026-12-30)
 }
 
 void WidescreenBeforeFrame(Machine &m, bool fighting) {

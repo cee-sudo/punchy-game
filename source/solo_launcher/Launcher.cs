@@ -590,7 +590,7 @@ class Launcher {
             var found = Update.Look(out answer);
             window.Dispatcher.BeginInvoke(new Action(() => { 
                 looking = false;
-                if (found != null && update == null) { blinked = life.Elapsed.TotalSeconds; Sounds.Play(Sounds.News); Animate(); }
+                if (found != null && update == null) { blinked = life.Elapsed.TotalSeconds; /* (no sound: the user, 2026-12-30) */ Animate(); }
                 update = found;
                 looked = answer;
                 Draw();
@@ -734,7 +734,7 @@ class Launcher {
                 mx = way[0][0]; my = way[0][1]; Move(); Press();
                 mx = way.Last()[0]; my = way.Last()[1]; Move(); LetGo();
             }
-            if (what == "sounds") foreach (string one in new[] { Sounds.Open, Sounds.Click, Sounds.Ding, Sounds.Wrong, Sounds.News }) { // (kept beside the picture, as they are played)
+            if (what == "sounds") foreach (string one in new[] { Sounds.Open, Sounds.Click, Sounds.Ding, Sounds.Wrong }) { // (kept beside the picture, as they are played)
                 byte[] all = Sounds.Even(IOPath.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Media", one));
                 new System.Media.SoundPlayer(new MemoryStream(all)).Load();
                 File.WriteAllBytes(shot[1] + "." + one, all);
