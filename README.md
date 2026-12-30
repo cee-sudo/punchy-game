@@ -40,8 +40,6 @@ Every time the game's code changes, the same matches are run here and in the ori
 
 For the bots, each replay is picked by hand and recorded frame by frame: every input, hit, block, parry and throw. The bots are recorded the same way and compared with the players they're based on.
 
-Directed and playtested by cee-sudo. Code written with Claude.
-
 <br>
 
 <a name="download"></a>
