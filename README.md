@@ -16,7 +16,7 @@ Version 0.5.4<br>
 
 <br>
 
-Solo Edition is 3rd Strike built around single-player. **It isn't an easier version.** The fights are the original game: same moves, same damage, same timing. Arcade mode keeps the original's opponents and difficulty, so expect to lose at first.
+Solo Edition is 3rd Strike built around single-player. **It isn't an easier version.** The fights are the original game: same moves, same damage, same timing. Arcade mode keeps the original's opponents and difficulty, so expect to lose at first. It's not a replacement for online, just another way to engage with the game.
 
 - **Arcade**: the original run, as it was
 - **Sparring**: full matches against opponents that fight back, at different ranks
