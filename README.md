@@ -3,7 +3,7 @@
 <picture><source media="(prefers-color-scheme: light)" srcset="pictures/logo-light.png"><img src="pictures/logo.png" width="620" alt="Third Strike: Solo Edition"></picture>
 
 Version 0.5.5<br>
-Everything here is a work in progress: the bots, the modes, all of it.<br>
+Everything here is a work in progress.<br>
 <br>
 [How to install](#download) &nbsp;·&nbsp; [YouTube](https://www.youtube.com/@3SDEV)
 
