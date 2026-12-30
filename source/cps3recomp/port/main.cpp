@@ -1274,6 +1274,10 @@ bool Port::SoloBack() {
     if (at && at < 5 && g_solo.backToColour && g_solo.backToColour()) {
         return true;
     }
+    if (const int from = (at == 1 || at == 3) && g_solo.untake && !soloChoice[at].empty() && g_solo.untake() ? at : 0) { // (as it stood before the button)
+        g_solo.keepSound(*machine, [&] { PutBackState(soloChoice[from], true); });
+        return true;
+    }
     if (const int to = at == 5 ? 2 : at - 1; at > 1 && !soloChoice[to].empty()) { // (from the first opponent: the super art again)
         g_solo.keepSound(*machine, [&] { PutBackState(soloChoice[to], true); });
         return true;

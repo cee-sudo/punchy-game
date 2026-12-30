@@ -32,7 +32,7 @@ constexpr Rgb kPaper{238, 234, 224}, kInk{18, 18, 20}, kHot{255, 106, 0}, kGrid{
 constexpr int kBeat = 120, kReach = 44; // (one pulse: a bar of the music, or without it so many ticks; how far the grey dots go)
 constexpr double kLean = .5; // (every slanted edge: one dot aside for two up, so that its steps are all alike: "make this line of pixels no broken", the user, 2026-12-28)
 constexpr double kTilt = 22 * kPi / 180;
-constexpr const char *kVersion = "VER 0.5.3";
+constexpr const char *kVersion = "VER 0.5.4";
 
 double Clamp(double x) {
     return std::clamp(x, 0.0, 1.0);
@@ -1727,6 +1727,23 @@ void Arc(const Paper &p, double cx, double cy, double rx, double ry, double from
 void Oval(const Paper &p, double cx, double cy, double rx, double ry, Rgb c, int ring = 0) {
     p.Round(Round(cx - rx), Round(cy - ry), Round(cx + rx), Round(cy + ry), c, ring);
 }
+// The original's ring round the one chosen, blue for the first player and green for the second (the user, 2026-12-30: "the same rings and colors as stock"). Measured on its own
+// select screen: 41 by 27 dots, 2 thick, three lights running round it to the left over the top, each 8 shades of 15 degrees, a shade further every 2 frames
+constexpr std::array<std::array<Rgb, 8>, 2> kLights{{{{{192, 248, 248}, {112, 224, 248}, {0, 152, 232}, {0, 112, 192}, {0, 80, 168}, {0, 56, 144}, {0, 32, 112}, {0, 8, 80}}},
+                                                    {{{248, 248, 0}, {168, 248, 48}, {112, 208, 0}, {64, 160, 0}, {40, 128, 0}, {24, 104, 0}, {8, 80, 0}, {0, 56, 0}}}}};
+constexpr std::array<Rgb, 2> kWhose{{{0, 112, 192}, {40, 128, 0}}}; // (what else is in the ring's colour: one shade of it)
+void Lights(const Paper &p, int cx, int cy, int rx, int ry, int width, int whose, int frame) {
+    const double w = rx + .5, h = ry + .5;
+    for (int y = -ry; y <= ry; y++) {
+        for (int x = -rx; x <= rx; x++) {
+            const double out = x * x / (w * w) + y * y / (h * h), in = x * x / ((w - width) * (w - width)) + y * y / ((h - width) * (h - width));
+            if (out <= 1 && in > 1) {
+                const double at = std::atan2(-y / h, x / w) * 180 / kPi, behind = std::fmod(20 + frame / 2 % 8 * 15 - at + 720, 120);
+                p.Dot(cx + x, cy + y, Pack(kLights[static_cast<size_t>(whose)][static_cast<size_t>(std::clamp(static_cast<int>(behind / 15), 0, 7))]));
+            }
+        }
+    }
+}
 void Leaning(const Paper &p, double x0, double y0, double y1, Rgb c) { // (a band to the right edge, its left end slanted)
     p.Fill({{x0 + (y1 - y0) * kLean, y0}, {kWide + 40.0, y0}, {kWide + 40.0, y1}, {x0, y1}}, c);
 }
@@ -1906,12 +1923,12 @@ const Standing *StandingOf(const std::string &key) {
     return it == all.end() ? nullptr : &it->second;
 }
 // The bubble of the fighter taken, open: they stand in it, head and shoulders, and each step left or right rolls the next colour in. `open`: how far, 0 to 1
-void Opened(const Paper &p, const cps3recomp::SoloSelect::Side &side, double x, double y, double open, int frame, bool blink, double beat) {
+void Opened(const Paper &p, const cps3recomp::SoloSelect::Side &side, double x, double y, double open, int frame, bool blink, double beat, int whose) {
     const Standing *s = StandingOf(side.key);
     const int rx = Round(22 + 12 * open), ry = Round(15 + 10 * open), cx = Round(std::min(x, kWide - 12.0 - rx)), cy = Round(std::clamp(y, 3.0 + ry, 178.0 - ry)); // (whole on the page, clear of the banner)
     Oval(p, cx, cy, rx + 2, ry + 2, kPaper);
-    Oval(p, cx, cy, rx, ry, kHot);
-    Oval(p, cx, cy, rx - 3, ry - 3, blink ? kHot : kSoft); // (only the ring round them, nothing black: the user, 2026-12-30)
+    Oval(p, cx, cy, rx, ry, blink ? kWhose[static_cast<size_t>(whose)] : kSoft);
+    Lights(p, cx, cy, rx, ry, 3, whose, frame); // (only the ring round them, nothing black: the user, 2026-12-30)
     if (!s) {
         return;
     }
@@ -1937,8 +1954,8 @@ void Opened(const Paper &p, const cps3recomp::SoloSelect::Side &side, double x, 
     if (open > .9 && !blink && beat >= 0) {
         const int pulse = std::fmod(beat, kBeat) < 10 ? 1 : 0;
         for (int h = 0; h < 6; h++) {
-            p.Box(cx - rx - 8 + h - pulse, cy - h, cx - rx - 8 + h - pulse, cy + h, kHot);
-            p.Box(cx + rx + 8 - h + pulse, cy - h, cx + rx + 8 - h + pulse, cy + h, kHot);
+            p.Box(cx - rx - 8 + h - pulse, cy - h, cx - rx - 8 + h - pulse, cy + h, kWhose[static_cast<size_t>(whose)]);
+            p.Box(cx + rx + 8 - h + pulse, cy - h, cx + rx + 8 - h + pulse, cy + h, kWhose[static_cast<size_t>(whose)]);
         }
     }
 }
@@ -2081,11 +2098,11 @@ void Aside(const Paper &p, const std::string &key, double x0, double y0, double 
         p.Put(*s, x + 24, static_cast<int>(y1) - 23, kPaper);
     }
 }
-// The bubbles at select, each on a spring: the one come to swells and its neighbours make room, and all swing back as one goes on (the user: "can we animate the bubbles?", 2026-12-28)
+// The bubbles at select, each on a spring: the neighbours of the one come to make room, and all swing back as one goes on (the user: "can we animate the bubbles?", 2026-12-28)
 using cps3recomp::kSoloColumns, cps3recomp::kSoloRows;
 struct Bubbles {
     struct One {
-        double x = 0, y = 0, size = 0, vx = 0, vy = 0, vs = 0;
+        double x = 0, y = 0, vx = 0, vy = 0;
     };
     std::array<One, kSoloRows * kSoloColumns> all{};
     int frame = 0;
@@ -2102,15 +2119,15 @@ struct Bubbles {
                 One &b = all[static_cast<size_t>(i)];
                 double tx = 0, ty = 0;
                 if (at >= 0 && i != at) {
-                    const double dx = X(i) - X(at), dy = (Y(i) - Y(at)) * 1.5, far = std::sqrt(dx * dx + dy * dy), push = 3 * Clamp(1 - (far - 40) / 120);
+                    const double dx = X(i) - X(at), dy = (Y(i) - Y(at)) * 1.5, far = std::sqrt(dx * dx + dy * dy), push = 1.5 * Clamp(1 - (far - 40) / 120);
                     tx = dx / far * push, ty = dy / far * push;
                     if (open) {
                         const double ox = std::min(X(at), kWide - 46.0), oy = std::clamp(Y(at), 28.0, 153.0), ex = X(i) - ox, ey = Y(i) - oy, r = std::sqrt(ex * ex / 4096 + ey * ey / 1521), out = std::sqrt(r * r + .5) / r;
                         tx = ex * out + ox - X(i), ty = ey * out + oy - Y(i);
                     }
                 }
-                const auto pull = [](double &v, double &speed, double to) { speed = (speed + (to - v) * .16) * .74, v += speed; };
-                pull(b.x, b.vx, tx), pull(b.y, b.vy, ty), pull(b.size, b.vs, i == at ? 1 : 0);
+                const auto pull = [](double &v, double &speed, double to) { speed = (speed + (to - v) * .16) * .6, v += speed; };
+                pull(b.x, b.vx, tx), pull(b.y, b.vy, ty);
             }
         }
     }
@@ -2226,7 +2243,7 @@ bool SelectScreen(const cps3recomp::SoloSelect &given, uint32_t *pixels, int wid
                     continue;
                 }
                 const auto &b = g_bubbles.all[static_cast<size_t>(i)];
-                const double bob = t < 50 ? 0 : 1.2 * Clamp((t - 50) / 40) * std::sin(2 * kPi * beat / kBeat - (column + row) * .7); // (they float, a slow wave through all of them, one a bar)
+                const double bob = t < 50 ? 0 : .5 * Clamp((t - 50) / 40) * (1 + std::sin(2 * kPi * beat / kBeat - (column + row) * .7)); // (they float by one dot, a slow wave through all of them, one a bar: "more subtly", the user, 2026-12-30)
                 const double x = Bubbles::X(i) + b.x + gone(column), y = Bubbles::Y(i) + b.y + bob, a = (t - 4) * 11 + (kSoloRows - 1 - row) * 27 + column * 9;
                 if (t <= 44) {
                     Arc(p, x, y, 20, 13, std::max(0.0, a - (t - 4) * 10), a, kHot);
@@ -2237,16 +2254,12 @@ bool SelectScreen(const cps3recomp::SoloSelect &given, uint32_t *pixels, int wid
                     if (!pass) { // (a pale gap to its neighbours: "clearer outlines separating each other", the user, 2026-12-28)
                         Oval(p, x, y, 21, 14, kPaper);
                     }
-                    const double big = std::max(0.0, b.size) * 2;
                     const bool blink = pass && picked >= 0 && picked < 14 && static_cast<int>(picked) / 3 % 2 == 0;
                     if (pass && open > .04 && StandingOf(key)) {
-                        Opened(p, side, x, y, open, view.frame, blink, view.took >= 0 ? beat : -1);
+                        Opened(p, side, x, y, open, view.frame, blink, view.took >= 0 ? beat : -1, view.turn ? 1 : 0);
                         continue;
                     }
-                    if (pass) { // (a ring right round the face, no black between: the user, 2026-12-30; it swells as one comes to it)
-                        Oval(p, x, y, 20 + big, 13 + big, kHot);
-                    }
-                    Oval(p, x, y, pass ? 19 : 20, pass ? 12 : 13, kInk);
+                    Oval(p, x, y, 20, 13, kInk);
                     if (blink) {
                         Oval(p, x, y, 19, 12, kPaper);
                     }
@@ -2260,7 +2273,10 @@ bool SelectScreen(const cps3recomp::SoloSelect &given, uint32_t *pixels, int wid
                             }
                         }
                     } else {
-                        Words(p, Round(x) - 4, Round(y) - 5, "?", pass ? kHot : kPaper);
+                        Words(p, Round(x) - 4, Round(y) - 5, "?", kPaper);
+                    }
+                    if (pass) { // (on the face's own edge, as in the original: nothing black outside it)
+                        Lights(p, Round(x), Round(y), 20, 13, 2, view.turn ? 1 : 0, view.frame);
                     }
                 }
             }

@@ -347,6 +347,7 @@ struct Solo {
     const char *(*character)() = nullptr;      // the player's fighter, by name (nullptr: none)
     int (*choosing)() = nullptr;               // 0 no, 1 the player's fighter, 2 their super art, 3 and 4 the other side's, 5 the first opponent
     void (*keepSound)(Machine &, const std::function<void()> &) = nullptr; // does it with the music left going on as it was
+    bool (*untake)() = nullptr;                // Back while the game has not gone on yet from a fighter taken: not taken any more (false: none was)
     bool (*backToColour)() = nullptr;          // Back at the super arts: the colour again (false: there is none to choose)
     int (*matchState)() = nullptr;             // 0 no match, 1 its beginning, 2 a round fought...
     void (*menuMusic)(Machine &, std::vector<int16_t> &) = nullptr; // a frame of the main menu's music (no game goes on then)

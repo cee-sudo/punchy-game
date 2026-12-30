@@ -1,4 +1,5 @@
-0.5.3
+0.5.4
+Character select has the original's own rings: blue for you, green for the other side
 Pick your fighter's color: choose a fighter, then scroll through all their original colors right in the bubble
 The widescreen camera, fixed: backgrounds stay put near the edges, and super moves keep the stage in place
 An Advanced menu (in Options): 46 settings, and presets for Solo Edition and Arcade. 4:3, scanlines, colors, color-blind help, darker stages, slower practice, rewind and more
