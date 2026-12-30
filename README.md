@@ -2,12 +2,6 @@
 
 <picture><source media="(prefers-color-scheme: light)" srcset="pictures/logo-light.png"><img src="pictures/logo.png" width="620" alt="Third Strike: Solo Edition"></picture>
 
-### Third Strike, but single-player
-
-`Single-player` &nbsp; `Free` &nbsp; `Windows 10 and 11` &nbsp; `Controller ready`
-
-<p><img src="pictures/clip.webp" width="760" alt="The game in motion: four fights"></p>
-
 Version 0.5.4<br>
 <br>
 [How to install](#download) &nbsp;·&nbsp; [YouTube](https://www.youtube.com/@3SDEV)
@@ -16,36 +10,37 @@ Version 0.5.4<br>
 
 <br>
 
-This is Third Strike with a new front end and some extra stuff to do on your own.
+### Arcade
 
-Arcade mode is still the arcade game. I haven't touched the opponents, the difficulty, the damage or the timing. It has new menus and it's in widescreen, but you can switch to 4:3 with scanlines in Options.
+The original arcade run, with the original opponents and difficulty. Widescreen, or 4:3 with scanlines.
 
-Other things in it:
+### Sparring
 
-- Sparring, against bots I'm building from Fightcade replays
-- A practice mode with hit boxes, move timings, slow motion and rewind
-- A World Tour mode inspired by the one in Alpha 3
-- All the settings you could ever want to play the game your way
+Full matches against bots built from Fightcade replays. About 100 players recorded so far, D rank to S. More A and S rank players are next.
 
-### The bots
+### Practice
 
-They're only in Sparring and World Tour, never in arcade mode. So far I've recorded about 100 players from Fightcade replays, D rank up to S, and each bot level is based on players at that level. Most of them are D, C and B, so I still need a lot more high rank matches.
+- Hit boxes
+- Startup, recovery and advantage for every move you do
+- Parry timing, down to how early or late you were
+- Red parry and hit confirm drills
+- Slow motion, rewind and save points
 
-They're for when you feel like playing alone. Playing the CPU a lot gives you habits that only work on the CPU, and I'm hoping these do less of that. They're still pretty rough.
+### World Tour
 
-<details>
-<summary>How I handle the replays</summary>
-<br>
+Inspired by the one in Alpha 3, with stages rebuilt in 3D. In progress.
 
-I pick the replays and play them back in Fightcade's own viewer while a script records what both players do. Nothing gets scraped from the site. I don't keep names, and the recordings stay on my PC.
+### Settings
 
-Test recordings don't count. Neither do ones with too many missing frames, or where someone's rank obviously doesn't match how they play. I also don't trust a number until there are at least 15 players behind it, and A and S rank aren't there yet.
-
-</details>
+All the settings you could ever want to play the game your way.
 
 ### How it's made
 
-I decide what goes in and Claude (an AI) writes the code. When the game's code changes, the same matches get run in this version and in the unchanged arcade game, and the fighters have to match on every frame. Then I play it myself before it goes out.
+Every time the game's code changes, the same matches are run here and in the original arcade program, and both fighters have to line up on every frame, 5,000 frames a match.
+
+For the bots, each replay is picked by hand and recorded frame by frame: every input, hit, block, parry and throw. The bots are recorded the same way and compared with the players they're based on.
+
+Directed and playtested by cee-sudo. Code written with Claude.
 
 <br>
 
