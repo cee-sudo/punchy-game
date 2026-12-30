@@ -135,6 +135,9 @@ public:
     const uint16 *SpriteGroups() const {
         return m_spriteGroup.data();
     }
+    const uint8 *SpriteScrolls() const { // (solo: native::Object::scroll)
+        return m_spriteScroll.data();
+    }
     uint32 SpriteRam(uint32 word) const; // 32-bit word `word` of sprite RAM
     const uint8 *SpriteRamBytes() const {
         return m_spriteRam.data(); // (512 KB, big-endian)
@@ -360,6 +363,7 @@ private:
     VideoRegisters m_videoRegs;
     std::vector<uint32> m_spriteList;
     std::vector<uint16> m_spriteGroup;
+    std::vector<uint8> m_spriteScroll; // (solo; not in a save state: the next frame has it again)
     std::vector<uint8> m_nextLayers, m_layers; // (solo: SetListLayers)
     native::Video::Camera m_nextCamera, m_camera; // (solo: SetListCamera)
     uint32 m_spriteCount = 0;

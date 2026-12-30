@@ -214,10 +214,11 @@ void SetFillEnds(bool on) {
     g_fillEnds = on;
 }
 
-void BuildFrame(const Video &v, const uint8_t *spriteRam, int margin, int shift, Frame &f, KeepObject keep, const void *keepContext, int shiftY, int front) {
+void BuildFrame(const Video &v, const uint8_t *spriteRam, int sides, int centred, Frame &f, KeepObject keep, const void *keepContext, int shiftY, int front) {
     const FrameRegisters &r = v.registers;
     f.screen = ScreenOf(r);
-    f.width = f.screen.width + 2 * margin;
+    f.width = f.screen.width + 2 * sides;
+    const int margin = sides * static_cast<int>(f.screen.zoomX) / 0x40; // (solo: in the buffer's columns, which a zoom draws larger: else the wide picture zoomed off its middle)
     f.height = f.screen.height;
     Clip clip = {0, f.width - 1, 0, f.screen.clipBottom};
     if (f.screen.zoomX != 0x40 || f.screen.zoomY != 0x40) {
@@ -267,6 +268,7 @@ void BuildFrame(const Video &v, const uint8_t *spriteRam, int margin, int shift,
         // (in front of the fighters: the game's things a guest's pieces in front go under, Frame::front)
         const int producer = InFront(d.priority, front) ? 3 : 0;
         if (d.kind == DrawItem::kQuad) {
+            const int shift = centred - v.Over(v.objects[d.object]); // (solo: Video::over)
             if (MakeTile(clip, d.tile, d.colour, d.granularity64 ? 64 : 256, d.flipX, d.flipY, d.x + margin - shift, d.y + shiftY + f.screen.lead, d.blend, d.scaleX, d.scaleY, t)) {
                 t.producer = producer;
                 f.tiles.push_back(t);
@@ -320,6 +322,7 @@ void BuildFrame(const Video &v, const uint8_t *spriteRam, int margin, int shift,
         if (lineScroll) {
             scrollX += static_cast<int>((Long(spriteRam, lineBase | ((mapLine + 16) & 0x3FF)) >> 16) & 0x3FF);
         }
+        const int shift = centred - v.OverMap(d.tilemap & 3, mapLine);
         scrollX -= margin - shift; // (the columns added at the left show the map further left)
         const Clip row = {clip.left, clip.right, line, line};
         const auto entry = [&](int x) { return Long(spriteRam, mapBase + ((tileLine & 63) << 6) + (((x + (scrollX >> 4)) & 63) ^ xFlipMask)); };
@@ -393,9 +396,9 @@ void BuildFrame(const Video &v, const uint8_t *spriteRam, int margin, int shift,
     // The text layer's settings
     f.textScrollY = (-static_cast<int>((r.text[0x11] << 8) | r.text[0x10])) & 0x100;
     f.textPalette = r.text[0x12];
-    f.margin = margin;
+    f.margin = sides;
     if (g_frameMade) {
-        g_frameMade(f, margin, v.textures.Pixels()); // solo: raster.h
+        g_frameMade(f, sides, v.textures.Pixels()); // solo: raster.h
     }
 }
 

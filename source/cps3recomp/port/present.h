@@ -109,8 +109,17 @@ public:
     void SetOverlay(const uint32_t *pixels, int width, int height);
     // solo: scanlines as Fightcade draws them, a soft dark line between the game's rows of pixels, over the sharp picture as it is
     // (no shader preset: those blur it). Everywhere the picture is shown but through a preset
-    void SetScanlines(bool on) {
-        m_scanlines = on;
+    // `strength`: 0 none, 64 as Fightcade has them, up to 255
+    void SetScanlines(int strength) {
+        m_scanlines = strength;
+    }
+    // solo: the picture's colours changed (Advanced, COLOUR): twelve numbers, a row for each of red, green and blue, how much of each colour
+    // and how much more; none: as they are
+    void SetLook(const float *look) {
+        m_looked = look != nullptr;
+        if (look) {
+            std::copy_n(look, 12, m_look);
+        }
     }
     // What is drawn under the picture, over the whole window (the Display page's bezels: bezel.h), as the overlay is
     // over it but opaque: `width` x `height` pixels, red in the low byte, stretched to the window. Through a shader
@@ -213,7 +222,10 @@ private:
         void Set(const uint32_t *from, int w, int h);
     };
     Layer m_overlay, m_backdrop, m_lines;
-    bool m_scanlines = false;
+    int m_scanlines = 0;
+    int m_linesStrong = 0;
+    bool m_looked = false;
+    float m_look[12] = {};
     float m_linesTop = 0, m_linesTall = 0;
     // (m_lines made for a window `height` tall with the picture at `where`, when either has changed)
     void MakeLines(const SDL_FRect &where, int height);

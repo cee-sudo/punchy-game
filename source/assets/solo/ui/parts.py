@@ -82,8 +82,8 @@ def look(key, face, kind): im = fighters()[key][face]; return im if kind == "own
 STAGES = {"U.S.A.": [("SUBWAY STATION", "1:31 AM", 1), ("SUBWAY STATION", None, 11)], "JAPAN": [("A ROAD IN KYOTO", "5:51 PM", 7), ("RINDO-KAN DOJO", "6:15 AM", 17), ("CASTLE ROOF", None, 2)], "BRAZIL": [("SANTOS HARBOR", "11:18 AM", 12), ("SANTOS HARBOR", "4:48 PM", 9)],
     "HONG KONG": [("SHOPPING DISTRICT", "7:45 PM", 3), ("SHOPPING DISTRICT", "10:22 PM", 10)], "RUSSIA": [("MOSQUE", "5:15 PM", 5), ("MOSQUE", "12:50 PM", 19)], "ENGLAND": [("MAIN STREET", "11:05 AM", 4)], "CHINA": [("CHINESE RESTAURANT", "2:00 PM", 16)], "FRANCE": [("CLUB METRO", "11:29 PM", 20)], "KENYA": [("SAVANNA", None, 8)], "GERMANY": [("GREEN HOUSE", None, 6)]}
 CUT = {8: (156, 0, 458, 128), 2: (92, 0, 442, 148), 1: (42, 0, 382, 148), 11: (42, 0, 382, 148), 20: (345, 0, 575, 98), 17: (250, 0, 575, 138), 12: (82, 0, 440, 152), 9: (82, 0, 440, 152)}
-REMADE = {1: ("subway", (23, 242, 591, 482))}          # (a stage made again in 3D is shown as it is now, not the original: the user, 2026-12-28; show.py's whole_new.png, and which part of it)
+REMADE = {1: ("subway", (23, 242, 591, 482))}          # (World Tour shows a stage made again in 3D as it is now; everywhere else it is the original's, as in the fights: the user, 2026-12-30; show.py's whole_new.png, and which part of it)
 @functools.lru_cache(None)
-def view(s, w=128, h=54):
-    if s in REMADE: return Image.open(NATIVE / "stages" / REMADE[s][0] / "whole_new.png").convert("RGB").crop(REMADE[s][1]).resize((w, h), Image.LANCZOS)
+def view(s, w=128, h=54, tour=False):
+    if tour: return Image.open(NATIVE / "stages" / REMADE[s][0] / "whole_new.png").convert("RGB").crop(REMADE[s][1]).resize((w, h), Image.LANCZOS)
     m = Image.open(NATIVE / "stages/study/sheet_all.png").convert("RGB"); x, y = s % 3 * 620, s // 3 * 170; a, b, c, e = CUT.get(s, (44, 0, 402, 152)); return m.crop((x + a, y + b, x + c, y + e)).resize((w, h), Image.LANCZOS)

@@ -149,7 +149,9 @@ class Game {
 
 class Launcher {
     public static readonly string Here = AppDomain.CurrentDomain.BaseDirectory;
-    public static readonly string Data = Environment.GetEnvironmentVariable("SOLO_HOME") ?? IOPath.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SF3comp");
+    // (a test copy, with a folder "Test data" beside its Third Strike.exe, keeps everything there: apart from the copy that is played)
+    static readonly string Test = IOPath.GetFullPath(IOPath.Combine(Here, @"..\Test data"));
+    public static readonly string Data = Environment.GetEnvironmentVariable("SOLO_HOME") ?? (Directory.Exists(Test) ? Test : null) ?? IOPath.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SF3comp");
     const int W = 840, H = 594, Paper = 0xEEEAE0, Ink = 0x121214, Hot = 0xFF6A00, Grey = 0x7C7A75, Soft = 0xCECABE, Green = 0x007A1E;
 
     Window window;
@@ -414,7 +416,7 @@ class Launcher {
             double b = Gone("blink", blinked);
             if (b > Blinking || (int)(b / 0.3) % 2 == 1) on.Text(after, B - 34, "Update available", Green, Picture.Body, true);
             Add("available", after, B - 36, after + Picture.Wide("Update available", Picture.Body, true), B - 13, () => Turn(2));
-        } else if (looked == Update.Newest || looked == Update.ByHand) on.Text(after, B - 34, "You have the newest one.", Grey);
+        } else if (looked == Update.Newest || looked == Update.ByHand) on.Text(after, B - 34, "You have the newest update.", Grey);
 
         if (page == 2) { if (!updating) Button("get", 677, 532, 811, 568, "Update", true, running == null && (Newer != null || looked == Update.NoAnswer), Renew, 0); } // (grey: nothing newer. No answer: it asks again)
         else Button("play", 677, 532, 811, 568, running == null ? "Play" : preparing ? "Getting ready" : "Playing", true, running == null, () => Shortly(Play), 0);

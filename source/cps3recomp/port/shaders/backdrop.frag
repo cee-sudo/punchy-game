@@ -10,6 +10,7 @@ layout(set = 2, binding = 0) uniform sampler2D picture;
 layout(set = 3, binding = 0) uniform Params {
     vec4 blur;
     vec4 map;
+    vec4 look[3]; // (solo: as present.frag's, when blur.w is over 0)
 } u;
 layout(location = 0) in vec2 v_uv;
 layout(location = 0) out vec4 o_colour;
@@ -24,6 +25,10 @@ void main() {
             const vec2 d = u.blur.xy * float(i);
             c += (texture(picture, at + d).rgb + texture(picture, at - d).rgb) * w[i];
         }
+    }
+    if (u.blur.w > 0.0) {
+        const vec4 was = vec4(c, 1.0);
+        c = clamp(vec3(dot(u.look[0], was), dot(u.look[1], was), dot(u.look[2], was)), 0.0, 1.0);
     }
     o_colour = vec4(c * u.blur.z, 1.0);
 }

@@ -566,7 +566,7 @@ bool WaitsForScreen() {
     return !g_solo.title && FeatureOn("display_vsync");
 }
 bool ShowsFps() {
-    return !g_solo.title && FeatureOn("fps_counter");
+    return g_solo.title ? FeatureOn("solo_fps") : FeatureOn("fps_counter");
 }
 recomp::sdl::ArcadeBoard ArcadeBoardPicture() {
     return {Video::kWidth, Video::kHeight, Machine::kFramesPerSecond};
@@ -1151,6 +1151,9 @@ std::vector<uint8_t> Port::SoloKeptMark() const { // (this build, and the board'
     std::vector<uint8_t> mark(build.begin(), build.end());
     const auto *board = reinterpret_cast<const uint8_t *>(machine->board.eeprom.data());
     mark.insert(mark.end(), board, board + machine->board.eeprom.size() * sizeof(machine->board.eeprom[0]));
+    for (const char *one : {"board_difficulty", "board_damage", "board_timer", "board_rounds_cpu", "board_rounds_vs", "board_bonus", "board_region"}) { // (Advanced, ARCADE MACHINE)
+        mark.push_back(static_cast<uint8_t>(FeatureValue(one)));
+    }
     return mark;
 }
 void Port::SoloKeep() {
@@ -1268,6 +1271,9 @@ void Port::SoloAct(SoloMenu::Do what) {
 
 bool Port::SoloBack() {
     const int at = g_solo.choosing && !net && !menu.IsOpen() ? g_solo.choosing() : 0;
+    if (at && at < 5 && g_solo.backToColour && g_solo.backToColour()) {
+        return true;
+    }
     if (const int to = at == 5 ? 2 : at - 1; at > 1 && !soloChoice[to].empty()) { // (from the first opponent: the super art again)
         g_solo.keepSound(*machine, [&] { PutBackState(soloChoice[to], true); });
         return true;
@@ -1818,10 +1824,11 @@ namespace {
     // The menu's picture from the game's (MenuPicture): 4:3, three times the lines, each pixel the nearest
     // (`wantWidth` x `wantHeight` given: that size instead, the screen's own pixels where the picture is shown on a
     // small screen, so that the menu's letters are drawn on them and not shrunk)
-    void MenuSized(const std::vector<uint32_t> &shown, int across, std::vector<uint32_t> &pixels, uint32_t &width, uint32_t &height,
+    // (`wide`: the picture in the middle of one of so many columns, black beside it)
+    void MenuSized(const std::vector<uint32_t> &shown, int across, int wide, std::vector<uint32_t> &pixels, uint32_t &width, uint32_t &height,
                    int wantWidth = 0, int wantHeight = 0) {
         height = Video::kHeight * 3;
-        width = height * 4 / 3 * static_cast<uint32_t>(across) / Video::kWidth;
+        width = height * 4 / 3 * static_cast<uint32_t>(wide) / Video::kWidth;
         if (wantWidth > 0 && wantHeight > 0) {
             width = static_cast<uint32_t>(wantWidth);
             height = static_cast<uint32_t>(wantHeight);
@@ -1831,11 +1838,16 @@ namespace {
             const uint32_t *from = &shown[static_cast<size_t>(y * Video::kHeight / height) * across];
             uint32_t *to = &pixels[static_cast<size_t>(y) * width];
             for (uint32_t x = 0; x < width; x++) {
-                to[x] = from[x * across / width];
+                const int column = static_cast<int>(x * static_cast<uint32_t>(wide) / width) - (wide - across) / 2;
+                to[x] = column >= 0 && column < across ? from[column] : 0xFF000000u;
             }
         }
     }
 } // namespace
+
+int Port::MenuAcross() const {
+    return menu.solo.IsOpen() || (g_solo.between && FastForward()) ? std::max(ShownWidth(), ui::kWide) : ShownWidth();
+}
 
 bool Port::WindowedOverlay(std::vector<uint32_t> &overlay, Zoomed &zoomed) const {
     const int across = ShownWidth();
@@ -1870,8 +1882,8 @@ void Port::MenuOverlay(std::vector<uint32_t> &overlay, uint32_t &width, uint32_t
     ShownOver(m_probeBlack, nullptr);
     ShownOver(m_probeWhite, nullptr);
     std::vector<uint32_t> black, white;
-    MenuSized(m_probeBlack, across, black, width, height, wantWidth, wantHeight);
-    MenuSized(m_probeWhite, across, white, width, height, wantWidth, wantHeight);
+    MenuSized(m_probeBlack, across, MenuAcross(), black, width, height, wantWidth, wantHeight);
+    MenuSized(m_probeWhite, across, MenuAcross(), white, width, height, wantWidth, wantHeight);
     over(black.data(), static_cast<int>(width), static_cast<int>(height));
     over(white.data(), static_cast<int>(width), static_cast<int>(height));
     Probe(black, white, overlay);
@@ -1885,7 +1897,7 @@ void Port::WindowShot(const std::string &path) const {
     std::vector<uint32_t> pixels;
     uint32_t width = 0, height = 0;
     constexpr int kTall = 1080;
-    MenuPicture(pixels, width, height, kTall * 4 / 3 * ShownWidth() / Video::kWidth, kTall);
+    MenuPicture(pixels, width, height, kTall * 4 / 3 * MenuAcross() / Video::kWidth, kTall);
     if (!PanelOnPicture()) {
         DrawModelPanel(pixels.data(), static_cast<int>(width), static_cast<int>(height), false);
     }
@@ -2296,7 +2308,7 @@ bool Port::WindowedPicture(std::vector<uint32_t> &pixels, Zoomed &zoomed) {
 void Port::MenuPicture(std::vector<uint32_t> &pixels, uint32_t &width, uint32_t &height, int wantWidth, int wantHeight) const {
     std::vector<uint32_t> shown;
     Shown(shown);
-    MenuSized(shown, ShownWidth(), pixels, width, height, wantWidth, wantHeight);
+    MenuSized(shown, ShownWidth(), MenuAcross(), pixels, width, height, wantWidth, wantHeight);
 }
 
 std::string Port::PlayerFolder() const {
@@ -2567,12 +2579,16 @@ void Port::ReplayKeep(const uint16_t *pressed) {
     }
 }
 
+// solo: in practice, once the fighters stand there (anywhere, in the port as it was)
+static bool SoloPractising() {
+    return !g_solo.title || (TheGame().inTraining && TheGame().inTraining() && g_solo.matchState && g_solo.matchState());
+}
 // Rewind and the practice point (port.h): never online, nor in a match replay played (its own Backspace and seeking)
 bool Port::RewindOn() const {
-    return FeatureOn("rewind") && !net && !opt.rollbackTest && !replay.playing;
+    return FeatureOn("rewind") && SoloPractising() && !net && !opt.rollbackTest && !replay.playing;
 }
 bool Port::PracticeOn() const {
-    return FeatureOn("practice_point") && !net && !opt.rollbackTest && !replay.playing;
+    return FeatureOn("practice_point") && SoloPractising() && !net && !opt.rollbackTest && !replay.playing;
 }
 
 // The countdown after rewind ended or cancelled: the readout it put up goes

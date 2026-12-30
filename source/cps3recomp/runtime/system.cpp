@@ -512,6 +512,16 @@ void Machine::SceneShadows() {
     native::BuildFrame(board.native, board.SpriteRamBytes(), m_renderer.margin, m_renderer.shift, shadows,
                        [](const void *, const native::Object &o, uint32_t) { return SceneShadow(o); });
     m_gpuFrame.sceneShadows = 0;
+    // (under a super art's darkness, one blended sheet on layer 71, the game's own shadows do not show: the board darkens a dot once)
+    int dark = 0;
+    for (const native::Object &o : board.native.objects) {
+        if (o.priority == 71 && (o.words[2] & 3) != 0 && (o.words[0] >> 10 & 1)) {
+            dark += (static_cast<int>(o.words[2] >> 24 & 0x7F) + 1) * (static_cast<int>(o.words[2] >> 16 & 0x7F) + 1);
+        }
+    }
+    if (dark > 40000) { // (half the board's picture)
+        return;
+    }
     const uint8_t *textures = board.native.textures.Pixels();
     int group = -1;
     for (size_t i = 0; i < shadows.tiles.size(); i++) {
@@ -611,7 +621,8 @@ bool Machine::BuildScene() {
     // Yun's and Remy's stages that tilemap is a frame ahead of the camera as it goes up)
     const auto off = [](int v) { return ((v % 512) + 768) % 512 - 256; };
     const auto [across, up] = FloorAt(1);
-    const int shakeX = off(across - camera.x + 192), shakeY = off(up + camera.y - (camera.stage == 4 || camera.stage == 18 ? 756 : 764));
+    const int zoomed = 64 - static_cast<int>(board.native.registers.screen[7] & 0xFF); // (a zoom moves them too: 3 columns and 4 lines for each 64th)
+    const int shakeX = off(across - camera.x + 192 - 3 * zoomed), shakeY = off(up + camera.y - 4 * zoomed - (camera.stage == 4 || camera.stage == 18 ? 756 : 764));
     const bool ahead = (camera.stage == 3 || camera.stage == 20) && camera.y != 0;
     const auto shaken = [&](int by, int left) { return !ahead && std::abs(by) <= (left > 0 ? 16 : 1) ? by : 0; };
     m_gpuFrame.sceneQuakeX = shaken(shakeX, camera.quakeX);
@@ -775,8 +786,35 @@ void Machine::KeepGpuFrame() {
             m_gpuPages[static_cast<size_t>(page)] = version;
         }
     }
-    if (v.palette.Version() != m_gpuColours) {
+    // solo: the stage darker (Options' ADVANCED, STAGE): the colours its own tiles use, those of its tilemaps and of the objects of its palettes
+    // (80 to FF: solo_layers.cpp), taken together as they come while the stage is on. A 3D stage's: port/shaders/native_resolve.comp
+    const int dim = std::clamp(FeatureSetting("solo_dim"), 0, 3), stage = dim ? v.camera.stage : -1;
+    bool dimmer = dim != m_dim || stage != m_dimStage;
+    if (dimmer) {
+        m_dim = dim, m_dimStage = stage;
+        m_dimmed.assign(native::Palette::kColours / 64, 0);
+    }
+    const native::Frame &f = m_gpuFrame;
+    for (size_t i = 0; stage >= 0 && i < f.tiles.size() && i < f.tileFrom.size() && i < f.tileObject.size(); i++) {
+        const native::Tile &t = f.tiles[i];
+        const bool object = f.tileFrom[i] == native::Frame::kFromObject;
+        const uint32_t palette = object && f.tileObject[i] < v.objects.size() ? v.objects[f.tileObject[i]].words[0] & 0x1FF : 0;
+        if (t.mode == 0 && (!object || (palette >= 0x80 && palette < 0x100))) {
+            for (uint32_t at = static_cast<uint32_t>(t.base) / 64, end = at + 4; at < end && at < m_dimmed.size(); at++) {
+                dimmer |= !m_dimmed[at];
+                m_dimmed[at] = 1;
+            }
+        }
+    }
+    if (v.palette.Version() != m_gpuColours || dimmer) {
         m_gpuVideo.palette.SetAll(v.palette.Colours());
+        static constexpr uint32_t kDims[] = {256, 170, 90, 0}; // (of 256)
+        for (uint32_t i = 0; stage >= 0 && i < native::Palette::kColours; i++) {
+            if (m_dimmed[i / 64]) {
+                const uint32_t c = v.palette.Colours()[i], by = kDims[dim];
+                m_gpuVideo.palette.Set(i, static_cast<uint16_t>((c & 0x8000) | ((c & 31) * by >> 8) | ((c >> 5 & 31) * by >> 8) << 5 | ((c >> 10 & 31) * by >> 8) << 10));
+            }
+        }
         m_gpuColours = v.palette.Version();
     }
     const uint8_t *text = native::ShownText(board.SsRam()); // solo: shown_text.h
@@ -1085,6 +1123,9 @@ void Machine::RunFrame() {
     m_renderer.text = !hidePanel;
     m_renderer.backdrop = backdrop;
     m_renderer.shift = worldShiftNow && m_renderer.margin ? std::clamp(worldShiftNow(), -m_renderer.margin, m_renderer.margin) : 0;
+    if (worldLayersNow) {
+        worldLayersNow(board.native, board.SpriteRamBytes(), m_renderer.shift);
+    }
     const bool dropping = dropRaise >= 0 && ownStageObject && dropOld.size() == static_cast<size_t>(PictureWidth()) * Video::kHeight;
     const bool stageComposed = m_stage && stageObject && ownStageObject && (!composeNow || composeNow());
     const bool plainFrame = !dropping && !stageComposed && !(onlyStage && ownStageObject) && !(ownStageObject && getenv("CPS3RECOMP_OWN_ONLY")) && !hideObject;

@@ -12,6 +12,7 @@
 #include "system.h"
 
 #include <algorithm>
+#include <cmath>
 #include <iterator>
 
 namespace cps3recomp {
@@ -26,6 +27,11 @@ namespace {
     int16_t Word(uint32_t address) {
         return static_cast<int16_t>(Ram16(address));
     }
+    // solo: 4:3 fights (Advanced, SCREEN SHAPE): from the black after versus to the black before the winner's screen; our own screens stay wide
+    bool Boxed() {
+        const uint8_t state = Ram8(sfiii3::kMatchState);
+        return FeatureSetting("solo_shape") == 1 && state != 0 && !(state >= 9 && Ram8(sfiii3::kMatchState + 2) != 0);
+    }
     void SetWord(uint32_t address, int16_t value) {
         SetRam16(address, static_cast<uint16_t>(value));
     }
@@ -34,8 +40,13 @@ namespace {
 // Invisible walls (widescreen_walls): the camera's limits left as the game sets them, so play is the board's; the picture
 // is kept on the stage near its ends by drawing the world off centre (Machine::worldShiftNow): its middle is the
 // camera's, held between the limits brought in by the margin
+// solo: whether the picture is a wide one now
+bool WideNow() {
+    return FeatureOn("widescreen") && !Boxed();
+}
+
 int WorldShift() {
-    if (!FeatureOn("widescreen") || !FeatureOn("widescreen_walls")) {
+    if (!WideNow() || !FeatureOn("widescreen_walls")) {
         return 0;
     }
     const bool fighting = (Ram8(sfiii3::kLocked[0]) == 0xFF || Ram8(sfiii3::kLocked[1]) == 0xFF);
@@ -48,6 +59,58 @@ int WorldShift() {
     return middle - camera;
 }
 
+// solo: the same for the picture as it is drawn. The picture shows the camera of two frames before (measured on all stages: the global scrolls are a
+// function of the camera's place two frames back), so with the camera of now the whole stage jerked near its ends whenever the camera moved: taken
+// from the frame's own objects instead (native::Video::camera)
+int PictureShift() {
+    Machine *m = TheMachine();
+    if (!WideNow() || !FeatureOn("widescreen_walls") || !m || m->StageBoard() || m->board.native.camera.stage < 0) {
+        return 0;
+    }
+    const int camera = m->board.native.camera.x, left = Word(sfiii3::kCameraLeft[0]), right = Word(sfiii3::kCameraRight[0]);
+    // (zoomed in, as in some super arts, less is seen past the board's own picture, so the camera is held later: half of what is seen, less half the board's)
+    const int seen = std::max(0, static_cast<int>(std::min<uint32_t>(m->board.native.registers.screen[7] & 0xFF, 0x80)) * (Video::kWidth / 2 + kMargin) / 0x40 - Video::kWidth / 2);
+    return right - left <= 2 * seen ? 0 : std::clamp(camera, left + seen, right - seen) - camera;
+}
+
+// solo: and each of the stage's layers by its own speed. One shift for all had the far layers slide along with the fighters near a stage's
+// end, while the floor stood still. A layer's place is floor((camera - 512) * speed / 32) from its middle: the speeds, in 32nds of the floor's, of
+// global scrolls 1, 3, 6 and 7 by stage, measured 2026-12-30 over 13,000 frames of each with no frame off (2 is the floor's own, 32; 0: not used)
+constexpr uint8_t kLayerSpeeds[21][4] = {
+    {28, 0, 0, 0},   {24, 22, 0, 0},  {26, 16, 28, 0}, {24, 0, 0, 0},   {20, 0, 0, 0},   {16, 28, 0, 0},  {30, 33, 0, 0},
+    {16, 28, 0, 0},  {2, 24, 22, 14}, {16, 24, 36, 18}, {32, 0, 0, 0},  {24, 22, 0, 0},  {16, 24, 36, 18}, {24, 28, 0, 0},
+    {24, 20, 0, 0},  {24, 20, 0, 0},  {16, 30, 0, 0},  {24, 36, 0, 0},  {20, 0, 0, 0},   {24, 28, 0, 0},  {30, 26, 0, 0},
+};
+void LayersNow(native::Video &v, const uint8_t *spriteRam, int shift) {
+    std::fill(std::begin(v.over), std::end(v.over), int16_t{0});
+    v.byLine = false;
+    const int stage = v.camera.stage;
+    if (!shift || stage < 0 || stage >= 21) {
+        return;
+    }
+    const auto over = [&](int speed) {
+        const auto place = [&](int camera) { return ((camera - 512) * speed) >> 5; };
+        return static_cast<int16_t>(shift - (place(v.camera.x + shift) - place(v.camera.x)));
+    };
+    static constexpr int kScrolls[4] = {1, 3, 6, 7};
+    for (int i = 0; i < 4; i++) {
+        v.over[kScrolls[i]] = kLayerSpeeds[stage][i] ? over(kLayerSpeeds[stage][i]) : int16_t{0};
+    }
+    // (0, 4 and 5 are the screen's own, never the stage's: the round's words, the life bars' things)
+    v.over[0] = v.over[4] = v.over[5] = static_cast<int16_t>(shift);
+    if (stage == 7) { // (its back scrolls line by line: each line of the map by (764 - 2 x line) / 1024 less than its layer, none past line 382; written with the camera of now)
+        const uint32_t base = static_cast<uint32_t>((v.registers.tilemap[0][4] >> 8) & 0x7F) << 10;
+        const int held = v.camera.x + shift;
+        v.byLine = (v.registers.tilemap[0][3] & 0x4000) != 0;
+        for (int line = 0; line < 1024; line++) {
+            const uint8_t *at = spriteRam + (base | static_cast<uint32_t>((line + 16) & 0x3FF)) * 4;
+            const int is = ((at[0] << 8 | at[1]) & 0x3FF) - 512, row = (line & 0x1FF) >= 0x1E0 ? (line & 0x1FF) - 0x200 : line & 0x1FF;
+            const int made = -static_cast<int>(std::lround((held - 512) * std::max(0.0, 764 - 1.995 * row) / 1024));
+            v.lines[static_cast<size_t>(line)] = static_cast<int16_t>(v.over[1] - (made - is));
+        }
+    }
+}
+
 // The picture's columns, as the window is shaped for it (Game::widestPicture, as the CPS-2 ports have it): at start-up,
 // and again whenever widescreen is switched (in the menu). Until 2026-11-08 the game gave none, so the window was made
 // 4:3 at start-up and kept so: a widescreen picture shown in it letterboxed (the play-test: "when switching to
@@ -57,9 +120,12 @@ int WidestPicture() {
 }
 
 void WidescreenBeforeFrame(Machine &m, bool fighting) {
-    const bool on = FeatureOn("widescreen");
+    const bool on = WideNow();
+    static const bool shown = getenv("SOLO_STAGE3D") != nullptr; // (the checks)
+    native::g_scene.off = !g_solo.touring && !shown; // (solo: the 3D stages are World Tour's alone)
     m.SetWideMargin(on ? kMargin : 0);
-    m.worldShiftNow = WorldShift;
+    m.worldShiftNow = PictureShift;
+    m.worldLayersNow = LayersNow;
     // (invisible walls: the limits as the game sets them; with another game's stage, which follows the narrowed limits,
     // not offered)
     const bool walls = FeatureOn("widescreen_walls") && !m.StageBoard();
@@ -118,7 +184,7 @@ namespace {
             fprintf(stderr, "range: from %08X work %08X family %d place %d middle %d\n", from, w, fam, static_cast<int16_t>(g.Read16(w + 0x64)),
                     static_cast<int16_t>(g.Read16(kStageHead + 0x54 + static_cast<uint32_t>((fam - 1) * 0x90) + 0x20)));
         }
-        if (!FeatureOn("widescreen") || from < kEntriesFrom || from >= kEntriesTo) {
+        if (!WideNow() || from < kEntriesFrom || from >= kEntriesTo) {
             return false; // (the game's own)
         }
         const uint32_t work = g.R(4);

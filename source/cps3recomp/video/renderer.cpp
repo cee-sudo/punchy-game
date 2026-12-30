@@ -118,7 +118,7 @@ void Renderer::DrawTile(const Machine &m, const Clip &clip, uint32_t code, uint3
 }
 
 // One line of a tilemap (64 x 64 tiles of 16x16 in sprite RAM), at the buffer's line `line`
-void Renderer::DrawTilemapLine(const Machine &m, const uint32_t *regs, int line, int lead, const Clip &clip) {
+void Renderer::DrawTilemapLine(const Machine &m, const uint32_t *regs, int line, int lead, const Clip &clip, int which, int margin) {
     if (!(regs[1] & 0x00008000u)) {
         return;
     }
@@ -138,7 +138,7 @@ void Renderer::DrawTilemapLine(const Machine &m, const uint32_t *regs, int line,
     if (lineScroll) {
         scrollX += static_cast<int>((m.SpriteRam(lineBase | ((mapLine + 16) & 0x3FF)) >> 16) & 0x3FF);
     }
-    scrollX -= margin - shift; // (the columns added at the left show the map further left)
+    scrollX -= margin - (shift - m.native.OverMap(which, mapLine)); // (the columns added at the left show the map further left)
     const Clip row = {clip.left, clip.right, line, line};
     for (int x = clip.left / 16; x < clip.right / 16 + 2; x++) {
         const uint32_t tile = m.SpriteRam(mapBase + ((tileLine & 63) << 6) + (((x + (scrollX >> 4)) & 63) ^ xFlipMask)); // (>> 4: rounding down)
@@ -215,6 +215,7 @@ void Renderer::Draw(const Machine &m, std::vector<uint32_t> &pixels, int &width,
     // The whole picture's zoom (0x40 is none; up to 0x80, twice as much shown)
     const uint32_t zoomX = std::min<uint32_t>(regs.crtc[3] & 0xFF, 0x80), zoomY = std::min<uint32_t>(regs.crtc[7] & 0xFF, 0x80);
     const uint32_t fx = (zoomX << 16) / 0x40, fy = (zoomY << 16) / 0x40;
+    const int margin = this->margin * static_cast<int>(zoomX) / 0x40; // (solo: as raster.cpp's)
     Clip clip = {0, width - 1, 0, height - 1};
     // (the zoom is of the lines from 19 above the first shown: raster.h, Screen::kZoomLines; the buffer's first row the first
     // of them, so what is drawn goes `lead` rows down, and a part of a row may be left over)
@@ -235,6 +236,7 @@ void Renderer::Draw(const Machine &m, std::vector<uint32_t> &pixels, int &width,
         if (drawGroup && !drawGroup(drawGroupContext, m.SpriteGroups()[entry], entry)) {
             continue;
         }
+        const int off = shift - (m.native.over[m.SpriteScrolls()[entry] & 7]); // (solo: native::Video::over)
         const uint32_t code = v1 >> 17;
         const bool flipX = (v1 >> 12) & 1, flipY = (v1 >> 11) & 1, blend = (v1 >> 10) & 1;
         const int granularity = ((v1 >> 9) & 1) ? 64 : 256;
@@ -251,7 +253,7 @@ void Renderer::Draw(const Machine &m, std::vector<uint32_t> &pixels, int &width,
             for (uint32_t yy = 0; yy < drawHeight; yy++) {
                 const int line = (~(y - static_cast<int>(yy)) - 18 + lead) & 0x3FF;
                 if (line >= clip.top && line <= clip.bottom) {
-                    DrawTilemapLine(m, tilemap, line, lead, clip);
+                    DrawTilemapLine(m, tilemap, line, lead, clip, (v3 >> 4) & 3, margin);
                 }
             }
             continue;
@@ -283,7 +285,7 @@ void Renderer::Draw(const Machine &m, std::vector<uint32_t> &pixels, int &width,
             if (cx & 0x200) {
                 cx -= 0x400;
             }
-            cx += margin - shift;
+            cx += (margin - off);
             for (int yy = 0; yy < countY; yy++) {
                 int cy = flipY ? y + static_cast<int>((yy * yinc) >> 16) : y - static_cast<int>((yy * yinc) >> 16);
                 cy = ((0x3FF - cy) - 17) & 0x3FF;

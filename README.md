@@ -8,7 +8,7 @@
 
 <p><img src="pictures/clip.webp" width="760" alt="The game in motion: four fights"></p>
 
-Version 0.5.2<br>
+Version 0.5.3<br>
 **World Tour is in progress!**<br><br>
 [How to install](#download) &nbsp;·&nbsp; [YouTube](https://www.youtube.com/@3SDEV)
 

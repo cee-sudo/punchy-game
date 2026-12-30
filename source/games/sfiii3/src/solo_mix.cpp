@@ -99,7 +99,7 @@ void SoloMix(Machine &m, std::vector<int16_t> &out) {
     static const double kSink = Way(0.25), kRise = Way(0.8);
     const native::Mixer &mixer = m.board.nativeSound;
     const size_t frames = mixer.Mix().size() / 2;
-    const double song = SongGain(SongNow()), effects = kEffects, open = SelectSilent() ? 0 : 1;
+    const double song = SongGain(SongNow()), effects = kEffects * (10 - FeatureValue("solo_effects")) / 10.0, open = SelectSilent() ? 0 : 1;
     if (const int now = SongNow(); now != g_mix.playing) {
         g_mix.playing = now;
         g_mix.rest.clear();

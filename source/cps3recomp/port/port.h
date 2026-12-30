@@ -418,6 +418,8 @@ struct Port {
     int ShownWidth() const {
         return machine->PictureWidth();
     }
+    // solo: ... with the menus on it: they are always wide, a 4:3 fight in their middle (the user, 2026-12-30)
+    int MenuAcross() const;
     std::string StatePath(int slot) const;
     static uint32_t StateVersion(); // (a state's, as this build writes it)
     // Match replays (replay.h): a match kept as it is played (ReplayBefore and ReplayAfter around each of the port's

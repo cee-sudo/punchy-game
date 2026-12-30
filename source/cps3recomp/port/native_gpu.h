@@ -46,6 +46,7 @@ public:
         int width = 0, height = 0;
         bool rawAbove = false;
         uint64_t version = 0;
+        int wide = 0; // (solo: over a 4:3 fight: how many columns the overlay is across, the frame in their middle)
     };
     static constexpr int kOverlayWidth = 2048, kOverlayHeight = 1024; // (the most it can be: the menu's picture)
     SDL_GPUCommandBuffer *Draw(SDL_GPUCommandBuffer *cmd, const cps3recomp::native::Frame &frame, const cps3recomp::native::Video &video, const uint8_t *ssRam,

@@ -10,6 +10,7 @@
 // and the colours the CPU writes itself (the text layer's).
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
@@ -143,6 +144,8 @@ struct Object {
     uint16_t group = 0;
     // (its head's priority, ListHead::priority: not the board's, not compared)
     uint8_t priority = kNoPriority;
+    // solo: the global scroll its list was placed by (ListHead::head, bits 28-30): which of the stage's layers it moves with (Video::over)
+    uint8_t scroll = 0;
     bool operator==(const Object &o) const {
         return words[0] == o.words[0] && words[1] == o.words[1] && words[2] == o.words[2] && words[3] == o.words[3] && group == o.group;
     }
@@ -220,6 +223,13 @@ struct Video {
     struct Camera {
         int x = 0, y = 0, stage = -1, quakeX = 0, quakeY = 0; // (quake: the frames left of the stage's shake)
     } camera;
+    // solo, widescreen: how many columns further right than the floor each global scroll's things are drawn, where the world is drawn off
+    // centre near a stage's end (tilemap n is scroll n + 1's: measured on all stages); `lines`: tilemap 0's, line by line of its map, on the stage where it scrolls so
+    int16_t over[8] = {};
+    std::array<int16_t, 1024> lines = {};
+    bool byLine = false;
+    int Over(const Object &o) const { return over[o.scroll & 7]; }
+    int OverMap(int tilemap, int mapLine) const { return byLine && tilemap == 0 ? lines[static_cast<size_t>(mapLine & 0x3FF)] : over[(tilemap + 1) & 7]; }
     // (the check: this frame's palette events as the rewrites made them)
     std::vector<PaletteEvent> paletteEvents;
     void Serialize(Archive &ar);

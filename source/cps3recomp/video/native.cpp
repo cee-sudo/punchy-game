@@ -101,6 +101,7 @@ void FlattenObjects(const std::vector<ListHead> &heads, const FrameRegisters &re
             o.words[3] = word(at + j + 3);
             o.group = static_cast<uint16_t>(h);
             o.priority = l.priority;
+            o.scroll = static_cast<uint8_t>((l.head >> 28) & 7);
             out.push_back(o);
         }
     }

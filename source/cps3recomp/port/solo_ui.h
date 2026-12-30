@@ -69,7 +69,10 @@ public:
     std::vector<Heard> TakeSounds() { // (since the last time)
         return std::exchange(m_said, {});
     }
-    enum class Page { Main, Tour, Training, Sparring, Practice, Options, Quit, Arcade, Buttons, Directions };
+    enum class Page { Main, Tour, Training, Sparring, Practice, Options, Quit, Arcade, Buttons, Directions, Advanced, Picture, Colour, FightScreen, Sound, Tools, Machine, Fun };
+    static constexpr bool UnderOptions(Page p) { // (the pages reached from Options, its cog beside them)
+        return p >= Page::Buttons;
+    }
 
     void Open();                          // (the main menu, come from nowhere: its buttons slide in)
     bool Tick(uint64_t now);              // the clock; true: there is a new picture

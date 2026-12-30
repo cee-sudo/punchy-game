@@ -159,7 +159,7 @@ void Heard(int sound) { // (port/solo_ui.h, Sound: 0 moved, 2 chosen, 4 all chos
     }
 }
 std::vector<Tile> g_faces, g_portraits;
-int g_frames = 0, g_path = -1000, g_seen = -100, g_began = 0, g_arts = -1, g_changed[2] = {}, g_facesBy = 0;
+int g_frames = 0, g_path = -1000, g_seen = -100, g_began = 0, g_arts = -1, g_changed[2] = {}, g_facesBy = 0, g_tookAt = -1;
 
 const char *FaceKey(int row, int column) { // (rows from the lowest; each checked against the game's own name for it)
     static constexpr const char *kBoard[7][3] = {{"", "yang", "ken"}, {"alex", "twelve", "hugo"}, {"sean", "makoto", "elena"}, {"ibuki", "chunli", "dudley"}, {"necro", "q", "oro"}, {"urien", "remy", "ryu"}, {"gouki", "yun", ""}};
@@ -182,7 +182,10 @@ struct Steer {
 // The super arts, the same way: the game's own cursor goes round them slowly and hears nothing meanwhile. Ours is put where the stick
 // says at once, by the game's own number of it; the punch that takes it is the game's as ever
 struct SteerArt {
-    Steps steps{16};
+    Steps steps{16}, across{16};
+    int colour = -1, colourWas = 0, colourWay = 1, colourAt = -1000; // (left and right: the set of colours, the one before, which way it went and when)
+    unsigned wantColour = 0;
+    bool colouring = false;      // (the fighter's bubble is open: the colour first, then the super art)
     int at = -1;                 // (the one gone to; -1: where the game has it)
     unsigned want = 0;           // (a press that waits until the step before it has come in)
     uint16_t late = 0, was = 0;  // (punches tapped as the arts come in: given once they are there)
@@ -312,7 +315,7 @@ bool Select(Frame &f) {
         g_began = g_frames;
         g_view = {};
         g_arts = -1;
-        g_pageAt = g_frames, g_pickedAt = g_doneAt = -1, g_backAt = -1000;
+        g_pageAt = g_frames, g_pickedAt = g_doneAt = g_tookAt = -1, g_backAt = -1000;
         if (state(0) == 3 || state(0) == 4) { // (come back from the first opponent: the fighter is long chosen)
             g_pageAt = g_frames - 100, g_pickedAt = g_frames - 30;
         }
@@ -337,6 +340,7 @@ bool Select(Frame &f) {
         if (key != side.key || art != side.art || (now >= 3) != (side.state >= 3)) {
             g_changed[p] = g_frames;
         }
+        side.colour = std::max(g_steerArt[p].colour, 0), side.colourWas = g_steerArt[p].colourWas, side.colourWay = g_steerArt[p].colourWay, side.colourSince = g_frames - g_steerArt[p].colourAt;
         side.random = now == 2 && g_steer[p].special == kSoloRandom;
         side.state = now, side.key = key, side.art = art, side.since = g_frames - g_changed[p];
         arts |= side.state == 3 || side.state == 4;
@@ -347,12 +351,23 @@ bool Select(Frame &f) {
     // (whose page: the other side's once the player's super art has blinked, 24 frames)
     const int turn = g_view.two && state(0) >= 5 && (g_view.turn == 1 || (g_doneAt >= 0 && g_frames - g_doneAt >= 24)) ? 1 : 0, mine = state(turn);
     if (turn != g_view.turn) {
-        g_view.turn = turn, g_pageAt = g_frames, g_pickedAt = g_doneAt = -1, g_backAt = -1000;
+        g_view.turn = turn, g_pageAt = g_frames, g_pickedAt = g_doneAt = g_tookAt = -1, g_backAt = -1000;
     }
-    if (mine >= 3 && g_pickedAt < 0) {
+    static int waited = 0; // (the frames before SteerSelect has said whether there is a colour to choose)
+    waited = mine >= 3 && g_steerArt[turn].colour < 0 ? waited + 1 : 0;
+    const bool colouring = mine >= 3 && mine < 5 && g_steerArt[turn].colouring, asked = waited > 0 && waited < 4;
+    if (colouring && g_tookAt < 0) {
+        g_tookAt = g_frames;
+        if (g_pickedAt < 0) { // (not when it is come back to)
+            Heard(2);
+        }
+    } else if (!colouring) {
+        g_tookAt = -1;
+    }
+    if (mine >= 3 && !colouring && !asked && g_pickedAt < 0) {
         g_pickedAt = g_frames;
         Heard(2);
-    } else if (mine < 3 && g_pickedAt >= 0) {
+    } else if ((mine < 3 || colouring) && g_pickedAt >= 0) {
         g_pickedAt = -1, g_backAt = g_frames;
     }
     if (mine >= 5 && g_doneAt < 0) {
@@ -362,6 +377,7 @@ bool Select(Frame &f) {
         g_doneAt = -1;
     }
     g_view.page = g_frames - g_pageAt, g_view.back = g_frames - g_backAt;
+    g_view.took = g_tookAt < 0 ? -1 : g_frames - g_tookAt;
     g_view.picked = g_pickedAt < 0 ? -1 : g_frames - g_pickedAt, g_view.done = g_doneAt < 0 ? -1 : g_frames - g_doneAt;
     g_arts = arts ? (g_arts < 0 ? g_frames : g_arts) : -1;
     g_view.artAge = arts ? g_frames - g_arts : 0;
@@ -593,8 +609,44 @@ void SteerRivals(Machine &m) {
 }
 
 bool MakeGill(Frame &f);
+// The first player's fighter alone, its palettes 08-0F (model.cpp), in the numbers of its colours
+void TakeStanding(const Frame &f, const uint8_t *textures) {
+    static const std::vector<uint16_t> numbers = [] {
+        std::vector<uint16_t> all(native::Palette::kColours, 0);
+        for (uint16_t i = 0; i < 0x400; i++) {
+            all[i] = i;
+        }
+        return all;
+    }();
+    static std::vector<uint32_t> drawn;
+    drawn.assign(512 * 288, 0);
+    const auto &objects = TheMachine()->board.native.objects;
+    for (size_t i = 0; i < f.tiles.size(); i++) {
+        if (f.tileFrom[i] == Frame::kFromObject && f.tiles[i].mode == 0 && f.tiles[i].sx < f.tiles[i].ex && f.tileObject[i] < objects.size()) {
+            if (const uint32_t palette = objects[f.tileObject[i]].words[0] & 0x1FF; palette >= 8 && palette < 16) {
+                native::DrawTile(f.tiles[i], textures, numbers.data(), drawn.data(), 512, 288, 0, 32, 256, 0);
+            }
+        }
+    }
+    // (they always stand in the middle, wherever the camera has gone: the picture is the same again whenever they are)
+    const auto &camera = TheMachine()->board.native.camera;
+    const int across = static_cast<int16_t>(Ram16(sfiii3::kPlayer[0] + sfiii3::kX)) - camera.x, down = camera.y;
+    g_solo.stands.assign(drawn.size(), 0);
+    for (int y = 0; y < 288; y++) {
+        for (int x = 0; x < 512; x++) {
+            const uint32_t c = drawn[static_cast<size_t>(y) * 512 + static_cast<size_t>(x)];
+            const int tx = x - across, ty = y - down;
+            if ((c & 0xFFFFFF) && tx >= 0 && tx < 512 && ty >= 0 && ty < 288) {
+                g_solo.stands[static_cast<size_t>(ty) * 512 + static_cast<size_t>(tx)] = static_cast<uint16_t>((c >> 3 & 31) | (c >> 11 & 31) << 5 | (c >> 19 & 31) << 10);
+            }
+        }
+    }
+}
 void FrameMade(Frame &f, int margin, const uint8_t *textures) {
     native::g_pictures.under = native::g_pictures.over = nullptr;
+    if (g_solo.makingFighter >= 0 && g_state >= 1) {
+        TakeStanding(f, textures);
+    }
     if (g_solo.makingGill) {
         MakeGill(f);
         return;
@@ -849,12 +901,18 @@ bool MakeGill(Frame &f) {
 }
 } // namespace
 
+bool WideNow(); // widescreen.cpp
+
 void SoloScreensBeforeFrame() {
     g_state = Ram8(sfiii3::kMatchState);
     g_step = Ram8(kMatchStep);
     g_frames++;
     if (g_solo.makingGill) {
         GillWins();
+    }
+    if (g_solo.makingFighter >= 0 && g_state == 0 && Ram8(sfiii3::kLocked[0]) != 0xFF) {
+        SetRam8(sfiii3::kChosen[0], static_cast<uint8_t>(g_solo.makingFighter));
+        SetRam8(sfiii3::kSelectColour[0], 0);
     }
     // (the checks, SOLO_WIN: every round won by the clock, to come to the next opponent; SOLO_LOSE: lost)
     if (static const bool win = getenv("SOLO_WIN") || getenv("SOLO_LOSE"), lose = getenv("SOLO_LOSE"); win && g_state == 2 && Ram8(sfiii3::kLocked[0]) == 0xFF) {
@@ -885,7 +943,7 @@ void SoloScreensBeforeFrame() {
     }
     native::g_frameMade = FrameMade;
     // A stage's layers whose art ends short of the wider picture at the stage's ends: their own end again, not black
-    native::SetFillEnds(FeatureOn("widescreen"));
+    native::SetFillEnds(WideNow());
 }
 
 // Nothing of the game's own is heard at character select, neither its music (song 2) nor its voices (the user, 2026-12-28): only the menus' sounds
@@ -901,12 +959,33 @@ const char *FighterKey(int number) {
     return ChosenKey(number);
 }
 
+// Whether character select can be on: before a match, and after one lost and gone on from, where the match's state stays at its last with the step
+// after it on (there ours was drawn, but the game's own cursor moved, on its own board: "WASD glitches", a player, 2026-12-30)
+bool SelectCanBe() {
+    const uint8_t state = Ram8(sfiii3::kMatchState);
+    return state == 0 || (state >= kMatchOver && Ram8(sfiii3::kMatchState + 2) != 0);
+}
+
+int ColourOf(int p) { // (who chose or was chosen, by the game's number)
+    return g_secret[p] >= 0 ? g_secret[p] : Ram8(sfiii3::kChosen[p]);
+}
+[[maybe_unused]] const bool g_backReady = [] {
+    g_solo.backToColour = [] {
+        const int p = g_view.turn, state = Ram8(sfiii3::kSelectState[p]);
+        if (g_frames - g_seen > 3 || g_view.versus || (state != 3 && state != 4) || g_steerArt[p].colouring || g_steerArt[p].colour < 0 || SoloColours(ColourOf(p)) < 2) {
+            return false;
+        }
+        g_steerArt[p].colouring = true;
+        return true;
+    };
+    return true;
+}();
 void SteerSelect(Machine &m) {
     SteerRivals(m);
     static constexpr const char *kLast[2] = {"solo_last_me", "solo_last_them"};
     const bool off = g_solo.portraitDrawn != nullptr; // (the portraits are taken by the game's own cursor)
     static const bool film = getenv("SOLO_STEER") != nullptr; // (filming, with --movie: our cursor also when the menus were not what started the game)
-    const bool here = !off && g_solo.selectScreen && (film || (g_solo.playing && g_solo.playing())) && Ram8(sfiii3::kMatchState) == 0;
+    const bool here = !off && g_solo.selectScreen && (film || (g_solo.playing && g_solo.playing())) && SelectCanBe();
     for (int p = 0; p < 2; p++) {
         Steer &s = g_steer[p];
         const int state = here ? Ram8(sfiii3::kSelectState[p]) : 0;
@@ -917,7 +996,7 @@ void SteerSelect(Machine &m) {
             at = *key && one && !strcmp(one, key) ? i : at;
         }
         // (nothing is pressed faster than it moves: not while the page, or the super arts, are still coming in, nor before the step before has: the user)
-        const bool seen = g_frames - g_seen <= 3, early = seen && (g_view.turn != p || (state == 2 && g_view.page < 44) || (state >= 3 && state <= 4 && g_view.picked < 52));
+        const bool seen = g_frames - g_seen <= 3, early = seen && (g_view.turn != p || (state == 2 && g_view.page < 44) || (state >= 3 && state <= 4 && (g_steerArt[p].colouring ? g_view.took < 14 : g_view.picked < 52)));
         if (state >= 2 && state <= 4 && early) {
             m.players[p] &= static_cast<uint16_t>(~0x3FF);
         }
@@ -941,10 +1020,12 @@ void SteerSelect(Machine &m) {
             constexpr uint16_t kStick = 15, kPunches = 0x70;
             uint16_t &held = m.players[p];
             if (!a.on) {
+                const SteerArt last = a;
                 a = {};
+                a.colour = last.colour, a.colourWas = last.colourWas, a.colouring = last.colouring; // (come back to: chosen before)
                 a.on = true, a.was = held & kPunches;
             }
-            const unsigned way = a.steps.Step(held & (kUp | kDown), m.frame);
+            const unsigned pressed = a.steps.Step(held & kStick, m.frame), way = a.colouring ? 0 : pressed & (kUp | kDown), aside = a.colouring ? pressed : 0;
             const uint16_t tapped = held & kPunches & ~a.was;
             a.was = held & kPunches;
             held &= static_cast<uint16_t>(~kStick);
@@ -957,7 +1038,33 @@ void SteerSelect(Machine &m) {
             if (a.at >= 0) {
                 SetRam8(sfiii3::kSelectArt[p], static_cast<uint8_t>(a.at));
             }
-            if (state == 3) {
+            // The colour: each fighter's last one, until left or right says another. Never the other side's own, where both are the same fighter
+            const int who = ColourOf(p), sets = SoloColours(who), taken = p == 1 && ColourOf(0) == who && sets > 1 ? g_steerArt[0].colour : -1;
+            const std::string kept = "solo_color_" + std::to_string(who);
+            if (a.colour < 0) {
+                a.colour = p ? 0 : std::clamp(FeatureValue(kept.c_str()), 0, sets - 1);
+                a.colour = a.colour == taken ? (a.colour + 1) % sets : a.colour;
+                a.colouring = sets > 1;
+            }
+            a.wantColour = aside ? aside : a.wantColour;
+            if (const unsigned step = g_frames - a.colourAt < 8 ? 0 : a.wantColour) { // (not before the one before it has come over them)
+                a.wantColour = 0;
+                if (sets > 1) {
+                    const int by = step & (kRight | kUp) ? 1 : sets - 1;
+                    a.colourWas = a.colour, a.colourWay = step & (kRight | kUp) ? 1 : -1, a.colourAt = g_frames;
+                    do {
+                        a.colour = (a.colour + by) % sets;
+                    } while (a.colour == taken);
+                    Heard(0);
+                    if (p == 0) {
+                        SetFeatureValue(kept.c_str(), a.colour);
+                    }
+                }
+            }
+            if (a.colouring) { // (the punch takes the colour: the game hears nothing of it)
+                a.colouring = !tapped;
+                held &= static_cast<uint16_t>(~kPunches);
+            } else if (state == 3) {
                 a.late |= tapped;
             } else if (a.late) {
                 held |= a.late;
@@ -967,6 +1074,13 @@ void SteerSelect(Machine &m) {
             }
         } else {
             g_steerArt[p].on = false;
+            if (state < 3) {
+                g_steerArt[p].colour = -1, g_steerArt[p].colouring = false;
+            }
+        }
+        // (the game's own number of it, which the button that chose the fighter had set: ours until the match has begun with it)
+        if (here && state >= 3 && g_steerArt[p].colour >= 0 && Ram8(sfiii3::kLocked[0]) != 0xFF && Ram8(sfiii3::kLocked[1]) != 0xFF) {
+            SetRam8(sfiii3::kSelectColour[p], static_cast<uint8_t>(g_steerArt[p].colour));
         }
         if (state != 2) {
             if (s.began && state >= 3) {

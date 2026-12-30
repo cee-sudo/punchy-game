@@ -17,6 +17,8 @@
 #include <random>
 
 namespace cps3recomp {
+
+bool SelectCanBe(); // (solo_screens.cpp)
 bool ChoosingRival(); // (solo_screens.cpp)
 void StateLoaded(); // (recomp.cpp)
 const char *FighterName(int player); // battle.cpp
@@ -55,7 +57,7 @@ void MenuMusic(Machine &m, std::vector<int16_t> &out) {
         SetFeatureValue("solo_last_song", next);
         return next;
     }();
-    const int song = kMenuSongs[today - 1];
+    const int asked = std::clamp(FeatureValue("solo_song"), 0, kSongs), song = kMenuSongs[(asked ? asked : today) - 1]; // (Advanced, SOUND)
     if (g_music.ready < kSoundReady) { // (the board's start, unseen and unheard)
         const bool drawing = m.drawing;
         m.drawing = false;
@@ -289,7 +291,7 @@ void SoloFlowBeforeFrame(Machine &m) {
         } else {
             m.players[0] = g_go.goOn && g_go.asked % 16 < 6 ? kStart : 0;
         }
-        if (const int state = Ram8(sfiii3::kSelectState[0]); state >= 2 && state <= 4 && Ram8(sfiii3::kMatchState) == 0) {
+        if (const int state = Ram8(sfiii3::kSelectState[0]); state >= 2 && state <= 4 && SelectCanBe()) {
             m.players[0] = session::OwnTaps(m.players[0], m.frame);
         }
         // The run over (no more continues, or won): not the arcade's own show, but the menus again
@@ -307,7 +309,29 @@ void RegisterSolo(Game &game) {
     game.features.push_back({"solo_music_level", "Sound", "Music volume", "How loud the music is, in the menus and in fights.", 0, // (runtime/solo_volume.h)
                              {"80%", "70%", "60%", "50%", "40%", "30%", "20%", "10%", "Off", "100%", "90%"}});
     // (not under its old name, solo_scanlines: that is still saved as on in many settings, and it is off until asked for: the user, 2026-12-28)
-    game.features.push_back({"solo_lines", "Display", "Scanlines", "Thin dark lines across the picture, the same as Fightcade's.", 0, {"Off", "On"}});
+    game.features.push_back({"solo_lines", "Display", "Scanlines", "Thin dark lines across the picture, the same as Fightcade's.", 0, {"Off", "On", "Light", "Strong"}});
+    // Options' ADVANCED (port/solo_menu.cpp has the rows): each one's choice 0 is the game as it is without it
+    const auto add = [&game](const char *name, const char *title, const char *help, std::vector<const char *> choices) { game.features.push_back({name, "Solo", title, help, 0, std::move(choices)}); };
+    add("solo_fps", "Frames per second", "How many pictures a second are shown, in the corner.", {"Off", "On"});
+    add("solo_dim", "Stage brightness", "The stage behind the fighters darker, so that they stand out.", {"Full", "A little darker", "Dark", "Black"});
+    add("solo_tint", "Look", "The whole picture's colours.", {"Normal", "Vivid", "Soft", "Black and white", "Old photo", "Green screen", "Amber screen"});
+    const std::vector<const char *> steps = {"0", "+1", "+2", "+3", "+4", "+5", "-5", "-4", "-3", "-2", "-1"};
+    add("solo_bright", "Brightness", "How bright the picture is.", steps);
+    add("solo_contrast", "Contrast", "How far light and dark are apart.", steps);
+    add("solo_vivid", "Colour", "How strong the colours are.", steps);
+    add("solo_warm", "Warmth", "Bluer or more orange.", steps);
+    add("solo_blind", "Colour-blind help", "Colours moved so that they can be told apart.", {"Off", "Green", "Red", "Blue"});
+    add("solo_bars", "Life bars", "Where the life bars are in a wide picture.", {"At the edges", "In the middle", "Hidden"});
+    add("solo_shown", "Show readouts in", "Where the fight screen's readouts are shown.", {"Practice only", "Every fight"});
+    const std::vector<const char *> tenths = {"100%", "90%", "80%", "70%", "60%", "50%", "40%", "30%", "20%", "10%", "Off"};
+    add("solo_effects", "Fight sounds", "How loud hits, shouts and the announcer are.", tenths);
+    add("solo_menu_sounds", "Menu sounds", "How loud the menus' buttons are.", tenths);
+    add("solo_song", "Menu music", "The song in the menus.", {"A different one each time", "New York", "Dudley", "Elena", "Makoto", "Ibuki"});
+    add("solo_mono", "Speakers", "Two sides, or the same on both.", {"Stereo", "Mono"});
+    add("solo_away", "When you switch away", "What the game does behind another window.", {"Goes on", "Silent", "Pauses"});
+    add("solo_speed", "Practice speed", "How fast practice goes.", {"100%", "90%", "80%", "70%", "60%", "50%", "25%"});
+    add("solo_tempo", "Fight speed", "How fast fights go.", {"Normal", "(not used)", "(not used)", "A little faster", "Fast", "Very fast"});
+    game.features.push_back({"solo_shape", "Display", "Fights' shape", "Fights as wide as the screen, or 4:3 as on the arcade's.", 0, {"Wide", "4:3"}});
     game.features.push_back({"solo_last_song", "Sound", "Last menu song", "The main menu's song last time, so that it is another.", 0,
                              {"None", "New York", "Dudley", "Elena", "Makoto", "Ibuki"}});
     std::vector<const char *> stages;
@@ -318,6 +342,11 @@ void RegisterSolo(Game &game) {
     for (const auto &[name, words] : {std::pair{"solo_last_me", "Last fighter"}, std::pair{"solo_last_them", "Last opponent"}}) { // (by their place in kSoloGrid)
         game.features.push_back({name, "Game", words, "Where character select begins.", 0,
                                  {"None", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24"}});
+    }
+    static std::array<std::string, 21> colours; // (each fighter's colour last time, solo_screens.cpp: SteerSelect)
+    for (int who = 0; who < static_cast<int>(colours.size()); who++) {
+        colours[static_cast<size_t>(who)] = "solo_color_" + std::to_string(who);
+        game.features.push_back({colours[static_cast<size_t>(who)].c_str(), "Game", "Last color", "The fighter's color last time.", 0, {"1", "2", "3", "4", "5", "6", "7"}});
     }
     RegisterSoloMix(game);
     RegisterSparring(game);
@@ -337,7 +366,7 @@ void RegisterSolo(Game &game) {
     g_solo.character = [] { return FighterName(0); };
     g_solo.keepSound = KeepSound;
     g_solo.choosing = [] { // (the select states: sf3/facts.h, selectState)
-        if (!g_solo.playing() || g_go.on || session::Booting() || Ram8(sfiii3::kMatchState) != 0) {
+        if (!g_solo.playing() || g_go.on || session::Booting() || !SelectCanBe()) {
             return 0;
         }
         const int mine = Ram8(sfiii3::kSelectState[0]), theirs = Ram8(sfiii3::kSelectState[1]);

@@ -56,6 +56,7 @@ Machine::Machine(const RomSet &rom)
     m_ssRam.assign(0x8000, 0);
     m_spriteList.assign(0x2000 / 4, 0);
     m_spriteGroup.assign(0x2000 / 16, 0);
+    m_spriteScroll.assign(0x2000 / 16, 0); // (solo)
     auto bytes = [](const std::vector<uint32> &words, std::vector<uint8> &out) {
         out.resize(words.size() * 4);
         for (size_t i = 0; i < words.size(); i++) {
@@ -731,6 +732,7 @@ void Machine::SpriteDma() {
             m_spriteList[out + 2] = SpriteRam(at + j + 2);
             m_spriteList[out + 3] = SpriteRam(at + j + 3);
             m_spriteGroup[out / 4] = static_cast<uint16>(i / 4);
+            m_spriteScroll[out / 4] = static_cast<uint8>((head >> 28) & 7); // (solo)
             out += 4;
             m_spriteCount++;
         }
@@ -1094,6 +1096,7 @@ void Machine::SyncNative() {
         native::Object &o = native.objects[i];
         std::copy_n(&m_spriteList[static_cast<size_t>(i) * 4], 4, o.words);
         o.group = m_spriteGroup[i];
+        o.scroll = m_spriteScroll[i]; // (solo)
         o.priority = o.group < m_layers.size() ? m_layers[o.group] : native::kNoPriority; // (solo)
     }
 }
@@ -1129,6 +1132,7 @@ void Machine::ObjectsFromNative() {
         }
         std::copy_n(o.words, 4, &m_spriteList[out]);
         m_spriteGroup[out / 4] = o.group;
+        m_spriteScroll[out / 4] = o.scroll; // (solo)
         out += 4;
         m_spriteCount++;
     }

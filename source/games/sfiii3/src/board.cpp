@@ -29,6 +29,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <utility>
 
 namespace cps3recomp {
 
@@ -90,6 +91,13 @@ void BoardBeforeFrame(Machine &m) {
     if (getenv("SFIII3_BOARD_LOG")) {
         fprintf(stderr, "board settings: difficulty %d rounds %d %d\n", FeatureValue("board_difficulty"), FeatureValue("board_rounds_cpu"),
                 FeatureValue("board_rounds_vs"));
+    }
+    // solo: "as the board is set" is always the arcade's own settings, as a new board writes them (read from four players' boards, 2026-12-30: level 3 of 8,
+    // damage 2 of 4, clock 2 of 4, best of three, bonus games and continues on), so that a setting put back is back. (A blank memory: the game's own start-up writes them)
+    if (g_solo.title && (m.eeprom.words[0] || m.eeprom.words[8])) {
+        for (const auto &[at, value] : {std::pair<uint32_t, uint8_t>{0x21, 2}, {0x22, 1}, {0x23, 1}, {0x24, 0x11}, {0x27, 1}, {0x02, 1}}) {
+            SetByte(m, at, value);
+        }
     }
     if (const int v = FeatureValue("board_difficulty")) {
         SetByte(m, 0x21, static_cast<uint8_t>(v - 1));

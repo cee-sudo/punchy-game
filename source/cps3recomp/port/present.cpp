@@ -39,7 +39,7 @@ namespace {
     }
 
     struct Sizes {
-        float size[2], scale[2], view[4], shown[2], spare[2];
+        float size[2], scale[2], view[4], shown[2], looked[2], look[12];
     };
 
     // Zoomed (present.h, Zoomed: `pixels` two pictures, one above the other), what the camera shows, at the
@@ -433,15 +433,17 @@ void Presenter::MakeLines(const SDL_FRect &where, int height) {
         m_lines.Set(nullptr, 0, 0);
         return;
     }
-    if (!m_lines.pixels.empty() && m_lines.height == height && m_linesTop == where.y && m_linesTall == where.h) {
+    if (!m_lines.pixels.empty() && m_lines.height == height && m_linesTop == where.y && m_linesTall == where.h && m_linesStrong == m_scanlines) {
         return;
     }
     m_linesTop = where.y;
     m_linesTall = where.h;
+    m_linesStrong = m_scanlines;
     // As Fightcade's emulator does (its DirectX9 Alt output, scanlines on: read in its source 2026-12-26, vid_overlay.cpp): a
     // picture four dots high for each of the game's rows, black with these alphas (ui/scanlines.png), smoothed, over the
     // whole at nVidScanIntensity's 64 of 255. Its dots are read at a pixel's corner, not its middle, as there
-    constexpr double kRows = 224, kStrength = 64.0 / 255, kAlpha[4] = {64, 0, 128, 255};
+    const double kStrength = m_scanlines / 255.0;
+    constexpr double kRows = 224, kAlpha[4] = {64, 0, 128, 255};
     std::vector<uint32_t> pixels(static_cast<size_t>(height), 0);
     const int top = static_cast<int>(std::lround(where.y)), end = std::min(height, static_cast<int>(std::lround(where.y + where.h)));
     for (int y = std::max(0, top); y < end; y++) {
@@ -580,7 +582,8 @@ void Presenter::BlurPass(SDL_GPUCommandBuffer *commands, SDL_GPURenderPass *pass
     SDL_BindGPUGraphicsPipeline(pass, m_blurPipeline);
     const SDL_GPUTextureSamplerBinding binding = {from, m_sampler};
     SDL_BindGPUFragmentSamplers(pass, 0, &binding, 1);
-    const float uniforms[8] = {stepX, stepY, bright, 0, map[0], map[1], map[2], map[3]};
+    float uniforms[20] = {stepX, stepY, bright, !own && m_looked ? 1.0f : 0.0f, map[0], map[1], map[2], map[3]};
+    std::copy_n(m_look, 12, uniforms + 8);
     SDL_PushGPUFragmentUniformData(commands, 0, uniforms, sizeof uniforms);
     SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
     if (own) {
@@ -739,10 +742,11 @@ void Presenter::Draw(SDL_GPUCommandBuffer *commands, SDL_GPUTexture *target, con
         // (blended all over: as if each of the picture's pixels took one of the screen's, which the shader blends
         // from edge to edge)
         const bool smooth = m_scaling == Scaling::Smooth;
-        const Sizes sizes = {{textureWidth, textureHeight},
+        Sizes sizes = {{textureWidth, textureHeight},
                              {smooth ? 1.0f : std::floor(where.w / view.w + 0.999f), smooth ? 1.0f : std::floor(where.h / view.h + 0.999f)},
                              {view.x / textureWidth, view.y / textureHeight, view.w / textureWidth, view.h / textureHeight},
-                             {width, view.y >= height ? tall : height}, {0, 0}};
+                             {width, view.y >= height ? tall : height}, {m_looked ? 1.0f : 0.0f, 0}, {}};
+        std::copy_n(m_look, 12, sizes.look);
         SDL_PushGPUFragmentUniformData(commands, 0, &sizes, sizeof(sizes));
         SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
     };

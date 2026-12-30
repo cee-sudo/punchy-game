@@ -13,6 +13,8 @@ layout(set = 3, binding = 0) uniform Sizes {
     vec2 scale; // screen pixels to one of the picture's, across and down
     vec4 view;  // the part of the picture shown: its corner, then its size, as parts of the whole
     vec2 shown; // the picture's own pixels, from the corner (past them: black)
+    vec2 looked; // (solo: x over 0: its colours changed as `look` says, a row for red, green and blue: how much of each, and how much more)
+    vec4 look[3];
 };
 void main() {
     vec2 at = (view.xy + uv * view.zw) * size;
@@ -22,4 +24,8 @@ void main() {
     vec2 blend = (within - clamp(within, -flat_part, flat_part)) * max(scale, vec2(1.0));
     bool inside = all(greaterThanEqual(at, vec2(0.0))) && all(lessThan(at, shown));
     colour = inside ? vec4(texture(picture, (pixel + 0.5 + blend) / size).rgb, 1.0) : vec4(0.0, 0.0, 0.0, 1.0);
+    if (inside && looked.x > 0.0) {
+        const vec4 c = colour;
+        colour.rgb = clamp(vec3(dot(look[0], c), dot(look[1], c), dot(look[2], c)), 0.0, 1.0);
+    }
 }

@@ -5,13 +5,18 @@
 
 #include "../recomp-common/menu.h"
 #include "../runtime/game.h"
+#include "../runtime/solo_look.h"
 #include "../runtime/solo_volume.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <initializer_list>
 #include <map>
 
 #include "solo_help.inc"
@@ -198,7 +203,112 @@ const char *TitleOf(SoloMenu::Page page) { // (solo_ui_data.inc's kTitles)
     case Page::Confirm: return "SURE";
     case Page::Buttons: return "BUTTONS";
     case Page::Directions: return "DIRECTIONS";
+    case Page::Advanced: return "ADVANCED";
+    case Page::Picture: return "PICTURE";
+    case Page::Colour: return "COLOR";
+    case Page::FightScreen: return "FIGHT SCREEN";
+    case Page::Sound: return "SOUND";
+    case Page::Tools: return "PRACTICE TOOLS";
+    case Page::Machine: return "ARCADE MACHINE";
+    case Page::Fun: return "FOR FUN";
     default: return "PAUSED";
+    }
+}
+// Options' ADVANCED: what each of its pages sets. A preset is all of these at once, those it does not name as they are without them (0)
+constexpr size_t kMostOnPage = 12;
+using Names = std::array<const char *, kMostOnPage>;
+constexpr Names kPages[] = {
+    {"solo_shape", "display_shape", "solo_lines", "display_scaling", "side_art", "display_bezel", "side_art_blur", "solo_dim", "solo_fps"},
+    {"solo_tint", "solo_bright", "solo_contrast", "solo_vivid", "solo_warm", "solo_blind"},
+    {"solo_bars", "solo_shown", "input_display", "damage_readout", "hit_boxes", "stun_readout", "parry_readout", "frame_meter"},
+    {"fight_music", "solo_song", "solo_effects", "solo_menu_sounds", "solo_mono", "solo_away"},
+    {"solo_speed", "rewind", "practice_point", "dummy_parry", "dummy_stun_mash", "dummy_level", "frame_data", "red_parry_drill", "hit_confirm_drill"},
+    {"board_difficulty", "board_damage", "board_timer", "board_rounds_cpu", "board_rounds_vs", "board_bonus", "board_continue"},
+    {"full_gauge", "full_gauge_2", "no_damage", "no_damage_2", "no_stun", "no_stun_2", "one_hit", "infinite_time", "solo_tempo"}};
+using Mix = std::map<std::string, int>; // (a setting not in it: 0)
+struct Preset {
+    const char *name, *help;
+    std::initializer_list<std::pair<const char *, int>> sets;
+};
+// Only these two (the user, 2026-12-30): SOLO EDITION is where the game is going, and grows with it; ARCADE is the original as closely as our settings
+// can (its board's settings, music and place of the life bars are what 0 means already). Neither changes a fight
+const Preset kPresets[] = {
+    {"SOLO EDITION", "How this game is meant to be played. Puts every setting below back.", {}},
+    {"ARCADE", "As close to the original arcade game as it gets: 4:3 with scanlines.", {{"solo_shape", 1}, {"solo_lines", 1}}},
+};
+template <typename F> void EachSetting(F what) {
+    for (const Names &page : kPages) {
+        for (const char *name : page) {
+            if (name) {
+                what(name);
+            }
+        }
+    }
+}
+Mix MixNow() {
+    Mix mix;
+    EachSetting([&](const char *name) {
+        if (const int v = FeatureSetting(name)) {
+            mix[name] = v;
+        }
+    });
+    return mix;
+}
+void SetMix(const Mix &mix) {
+    EachSetting([&](const char *name) {
+        const auto it = mix.find(name);
+        const int v = it == mix.end() ? 0 : it->second;
+        if (FeatureSetting(name) != v) {
+            SetFeatureValue(name, v);
+        }
+    });
+}
+Mix PresetMix(int which) {
+    Mix mix;
+    for (const auto &[name, v] : kPresets[which].sets) {
+        mix[name] = v;
+    }
+    return mix;
+}
+int PresetOf(const Mix &mix) { // (their number: the player's own)
+    int at = 0;
+    while (at < static_cast<int>(std::size(kPresets)) && PresetMix(at) != mix) {
+        at++;
+    }
+    return at;
+}
+// The player's own mix, kept while they try the presets, and for the next time: a line each, in a file beside the portraits
+std::filesystem::path OwnPath() {
+    return g_solo.portraits.empty() ? std::filesystem::path() : std::filesystem::u8path(g_solo.portraits).parent_path() / "own_settings.txt";
+}
+Mix &Own() {
+    static Mix own = [] {
+        Mix kept;
+        if (const auto path = OwnPath(); !path.empty()) {
+            std::ifstream in(path);
+            std::string name;
+            for (int v = 0; in >> name >> v;) {
+                EachSetting([&](const char *known) {
+                    if (name == known) {
+                        kept[name] = v;
+                    }
+                });
+            }
+        }
+        return kept;
+    }();
+    return own;
+}
+const Mix &OwnMix() {
+    return Own();
+}
+void KeepOwn(const Mix &mix) {
+    Own() = mix;
+    if (const auto path = OwnPath(); !path.empty()) {
+        std::ofstream out(path);
+        for (const auto &[name, v] : mix) {
+            out << name << ' ' << v << '\n';
+        }
     }
 }
 } // namespace
@@ -269,7 +379,7 @@ std::vector<SoloMenu::Row> SoloMenu::Rows(Page page) const {
         r.value = ui::Show::StageName(r.stage), r.help = ui::Show::StageHelp(r.stage);
     };
     const auto opponent = [&] {
-        pick("RANK", "How good your opponent is: like real players of that rank. D is the easiest.", "solo_rank", {{"D", 1}, {"C", 2}, {"B", 3}, {"A", 4}});
+        pick("RANK", "How good your opponent is. D is the easiest, A is the hardest.", "solo_rank", {{"D", 1}, {"C", 2}, {"B", 3}, {"A", 4}});
         rows.back().letters = {"D", "C", "B", "A"};
         rows.back().at = std::clamp(FeatureSetting("solo_rank"), 1, 4) - 1;
         static constexpr const char *kStyles[] = {
@@ -277,6 +387,24 @@ std::vector<SoloMenu::Row> SoloMenu::Rows(Page page) const {
             "Jumps at you a lot. Hit them out of the air.", "Walks up and throws you. Don't just stand and block.", "Keeps you far away. Get in step by step.", "A different one each match. Find out which."};
         pick("STYLE", kStyles[std::clamp(FeatureSetting("solo_style"), 0, static_cast<int>(std::size(kStyles)) - 1)], "solo_style",
              {{"THEIR OWN", 0}, {"BALANCED", 1}, {"RUSHES IN", 2}, {"WAITS", 3}, {"JUMPS IN", 4}, {"THROWS", 5}, {"KEEPS AWAY", 6}, {"SURPRISE ME", 7}});
+    };
+    const auto volume = [&](const char *label, const char *help, int down, std::function<void(int)> set) { // (kept as the tenths taken off; it stops at both ends)
+        Row row;
+        const int level = 10 - std::clamp(down, 0, 10);
+        row.label = label, row.help = help, row.value = std::to_string(level * 10) + "%", row.level = level;
+        row.change = [level, set](int by) { set(10 - std::clamp(level + by, 0, 10)); };
+        rows.push_back(row);
+    };
+    const auto loud = [&](const char *label, const char *help, const char *feature) { // (its tenths taken off are its value)
+        volume(label, help, FeatureSetting(feature), [feature](int down) { SetFeatureValue(feature, down); });
+    };
+    const auto level = [&](const char *label, const char *help, const char *feature) { // (ten blocks, five the picture as it is)
+        const int now = cps3recomp::LookLevel(feature);
+        Row row;
+        row.label = label, row.help = help, row.level = now;
+        row.value = now == 5 ? "NORMAL" : (now > 5 ? "+" : "-") + std::to_string(std::abs(now - 5));
+        row.change = [feature, now](int by) { cps3recomp::SetLookLevel(feature, std::clamp(now + by, 0, 10)); };
+        rows.push_back(row);
     };
     const bool training = cps3recomp::TheGame().inTraining && cps3recomp::TheGame().inTraining();
     const bool sparring = g_solo.sparringOn && g_solo.sparringOn();
@@ -290,7 +418,7 @@ std::vector<SoloMenu::Row> SoloMenu::Rows(Page page) const {
     case Page::Tour:
     case Page::Maps: break; // (the globe: PressTitle)
     case Page::Training:
-        go("SPARRING", "A real match against an opponent that plays like a person.", Page::Sparring);
+        go("SPARRING", "A full match against an opponent that fights back.", Page::Sparring);
         go("PRACTICE", "No clock and no losing. You pick a partner to practice on.", Page::Practice);
         break;
     case Page::Sparring:
@@ -303,22 +431,144 @@ std::vector<SoloMenu::Row> SoloMenu::Rows(Page page) const {
         stage();
         break;
     case Page::Options: {
-        const auto volume = [&](const char *label, const char *help, int down, std::function<void(int)> set) { // (kept as the tenths taken off; it stops at both ends)
-            Row row;
-            const int level = 10 - std::clamp(down, 0, 10);
-            row.label = label, row.help = help, row.value = std::to_string(level * 10) + "%", row.level = level;
-            row.change = [level, set](int by) { set(10 - std::clamp(level + by, 0, 10)); };
-            rows.push_back(row);
-        };
         volume("VOLUME", "How loud the whole game is.", FeatureSetting("solo_volume"), [](int down) { SetFeatureValue("solo_volume", down); });
         volume("MUSIC VOLUME", "How loud the music is, in the menus and in fights.", cps3recomp::MusicDown(), cps3recomp::SetMusicDown);
-        pick("GAMEPLAY SOUND MODE", FeatureSetting("solo_stage_audio") == 1 ? "No music on a 3D stage: only the sounds of the place itself." : "The original music. On a 3D stage you also hear its big sounds, like the trains.",
+        pick("GAMEPLAY SOUND MODE", FeatureSetting("solo_stage_audio") == 1 ? "No music in World Tour: only the sounds of the place itself." : "The original music. In World Tour you also hear the place's big sounds, like the trains.",
              "solo_stage_audio", {{"ORIGINAL MUSIC", 0}, {"SOUNDSCAPES", 1}});
         go("BUTTONS", "Choose the button for each punch and kick.", Page::Buttons);
         go("DIRECTIONS", "Choose the key or button for up, down, left and right.", Page::Directions);
         act("FULL SCREEN", "Fill the whole monitor, or play in a window.", Do::FullScreen);
         rows.back().value = fullScreen ? "ON" : "OFF";
-        onOff("SCANLINES", "Thin dark lines across the picture, like an old arcade screen.", "solo_lines");
+        go("ADVANCED", "More ways to set up the game, one by one or all at once.", Page::Advanced);
+        break;
+    }
+    case Page::Advanced: {
+        const Mix mix = MixNow();
+        const int at = PresetOf(mix), count = static_cast<int>(std::size(kPresets));
+        Row r;
+        r.label = "PRESET", r.value = at < count ? kPresets[at].name : "YOUR OWN", r.help = at < count ? kPresets[at].help : "Your own mix of the settings below. It is kept when you try a preset.";
+        r.change = [at, count, mix](int by) {
+            if (at == count) {
+                KeepOwn(mix);
+            }
+            const Mix own = OwnMix();
+            const int many = count + (own.empty() ? 0 : 1), next = ((at == count && own.empty() ? 0 : at) + by + many) % many;
+            SetMix(next < count ? PresetMix(next) : own);
+        };
+        rows.push_back(r);
+        go("PICTURE", "Screen shape, scanlines, what is beside the picture, a darker stage.", Page::Picture);
+        go("COLOR", "Brightness, contrast, black and white, help for color-blind players.", Page::Colour);
+        go("FIGHT SCREEN", "Life bars, and what else is shown during a fight.", Page::FightScreen);
+        go("SOUND", "The music of fights and menus, and how loud each kind of sound is.", Page::Sound);
+        go("PRACTICE TOOLS", "Slower speed, going back in time, a partner that parries.", Page::Tools);
+        go("ARCADE MACHINE", "Difficulty, damage, rounds and clock. These change the fight.", Page::Machine);
+        go("JUST FOR FUN", "Faster fights, one hit wins, a tougher opponent. These change the fight.", Page::Fun);
+        for (size_t i = 1; i < rows.size(); i++) { // (which pages have something set)
+            const auto &names = kPages[i - 1];
+            rows[i].value = std::any_of(names.begin(), names.end(), [](const char *n) { return n && FeatureSetting(n); }) ? "CHANGED" : "";
+        }
+        break;
+    }
+    case Page::Picture: {
+        Row r;
+        const bool narrow = FeatureSetting("solo_shape") == 1, fills = FeatureSetting("display_shape") == 2;
+        const int at = fills ? 2 : narrow ? 1 : 0;
+        r.label = "SCREEN SHAPE", r.value = std::array{"WIDE", "4:3", "STRETCHED"}[static_cast<size_t>(at)];
+        r.help = std::array{"Fights fill a wide screen.", "Fights are 4:3, like the arcade screen. The menus stay wide.", "Pulled to every edge of your screen, whatever its shape."}[static_cast<size_t>(at)];
+        r.change = [at](int by) {
+            const int next = (at + by + 3) % 3;
+            SetFeatureValue("solo_shape", next == 1), SetFeatureValue("display_shape", next == 2 ? 2 : 0);
+        };
+        rows.push_back(r);
+        pick("SCANLINES", "Thin dark lines across the picture, like an old arcade screen.", "solo_lines", {{"OFF", 0}, {"LIGHT", 2}, {"NORMAL", 1}, {"STRONG", 3}});
+        pick("PIXELS", "Sharp dots, dots all exactly the same size (smaller picture), or soft ones.", "display_scaling", {{"SHARP", 0}, {"SAME SIZE", 1}, {"SMOOTH", 2}});
+        // (what is beside a picture narrower than the screen: the blurred game, or a pattern)
+        static constexpr const char *kBeside[] = {"BLACK", "BLURRED GAME", "WHITE", "DUSK", "CARBON", "NEON GRID", "METAL"};
+        constexpr int kSides = static_cast<int>(std::size(kBeside));
+        const int side = FeatureSetting("side_art") == 3 ? 1 : FeatureSetting("display_bezel") >= 2 && FeatureSetting("display_bezel") <= 6 ? FeatureSetting("display_bezel") : 0;
+        Row s;
+        s.label = "BESIDE 4:3", s.value = kBeside[side], s.help = "What fills the empty sides when fights are 4:3.";
+        s.change = [side](int by) {
+            const int next = (side + by + kSides) % kSides;
+            SetFeatureValue("side_art", next == 1 ? 3 : 0), SetFeatureValue("display_bezel", next >= 2 ? next : 0);
+        };
+        rows.push_back(s);
+        pick("BLUR", "How soft the blurred game beside a 4:3 fight is.", "side_art_blur", {{"LIGHT", 1}, {"MEDIUM", 0}, {"HEAVY", 2}});
+        pick("STAGE", "Make the stage darker, so the fighters stand out.", "solo_dim", {{"FULL BRIGHTNESS", 0}, {"A LITTLE DARKER", 1}, {"DARK", 2}, {"BLACK", 3}});
+        onOff("FRAMES PER SECOND", "A number in the corner. About 60 is full speed.", "solo_fps");
+        break;
+    }
+    case Page::Colour:
+        pick("LOOK", "Change the colors of the whole picture.", "solo_tint", {{"NORMAL", 0}, {"VIVID", 1}, {"SOFT", 2}, {"NO COLOR", 3}, {"OLD PHOTO", 4}, {"GREEN SCREEN", 5}, {"AMBER SCREEN", 6}});
+        level("BRIGHTNESS", "How bright the picture is.", "solo_bright");
+        level("CONTRAST", "How far apart light and dark are.", "solo_contrast");
+        level("COLOR", "How strong the colors are.", "solo_vivid");
+        level("WARMTH", "Left is bluer, right is more orange. Orange is easier on the eyes at night.", "solo_warm");
+        pick("COLOR-BLIND HELP", "Moves the colors apart if you mix some of them up.", "solo_blind", {{"OFF", 0}, {"GREEN", 1}, {"RED", 2}, {"BLUE", 3}});
+        break;
+    case Page::FightScreen:
+        pick("LIFE BARS", "In a wide picture: at its edges, closer together, or not shown at all.", "solo_bars", {{"AT THE EDGES", 0}, {"IN THE MIDDLE", 1}, {"HIDDEN", 2}});
+        pick("SHOW THE REST IN", "Where everything below is shown.", "solo_shown", {{"PRACTICE ONLY", 0}, {"EVERY FIGHT", 1}});
+        onOff("BUTTON PRESSES", "Every direction and button you press, and how long you hold it (60 is one second).", "input_display");
+        onOff("DAMAGE", "How much each combo took.", "damage_readout");
+        onOff("HIT BOXES", "Red hits, blue can be hit.", "hit_boxes");
+        onOff("STUN", "How close each fighter is to getting dizzy.", "stun_readout");
+        onOff("PARRY TIMING", "Whether your parry was too early or too late.", "parry_readout");
+        onOff("MOVE TIMELINE", "A bar that shows each part of a move: starting, hitting, recovering.", "frame_meter");
+        break;
+    case Page::Sound: {
+        pick("FIGHT MUSIC", "The song in fights: the stage's own, or always the same one.", "fight_music",
+             {{"ORIGINAL", 0}, {"ALEX AND KEN", 1}, {"NECRO, TWELVE", 2}, {"HUGO", 3}, {"CHUN-LI", 4}, {"RYU", 5}, {"IBUKI", 6}, {"MAKOTO", 7}, {"AKUMA", 8}, {"ELENA", 9},
+              {"ORO AND SEAN", 10}, {"DUDLEY", 11}, {"YUN AND YANG", 12}, {"REMY", 13}, {"URIEN", 14}, {"GILL", 15}, {"Q", 16}});
+        pick("MENU MUSIC", "The song in the menus.", "solo_song", {{"SURPRISE ME", 0}, {"NEW YORK", 1}, {"DUDLEY", 2}, {"ELENA", 3}, {"MAKOTO", 4}, {"IBUKI", 5}});
+        loud("FIGHT SOUNDS", "How loud hits, shouts and the announcer are.", "solo_effects");
+        loud("MENU SOUNDS", "How loud the buttons in the menus are.", "solo_menu_sounds");
+        pick("SPEAKERS", "Mono plays the same on both sides: for one speaker, or one ear.", "solo_mono", {{"STEREO", 0}, {"MONO", 1}});
+        pick("SWITCHING AWAY", "What the game does when you go to another window.", "solo_away", {{"KEEPS GOING", 0}, {"GOES SILENT", 1}, {"PAUSES", 2}});
+        break;
+    }
+    case Page::Tools: {
+        pick("SPEED", "Practice slowly first, then speed up. Real fights stay as they are.", "solo_speed", {{"100%", 0}, {"90%", 1}, {"80%", 2}, {"70%", 3}, {"60%", 4}, {"50%", 5}, {"25%", 6}});
+        onOff("REWIND", "Hold R, or the left trigger, to run practice backwards.", "rewind");
+        onOff("SAVE A SPOT", "Press ] or hold the left shoulder to save. Backspace or a tap goes back to it.", "practice_point");
+        pick("PARTNER PARRIES", "How often your partner parries your attacks.", "dummy_parry", {{"NEVER", 0}, {"HALF THE TIME", 6}, {"ALWAYS", 1}});
+        onOff("PARTNER SHAKES STUN", "A dizzy partner fights to get out of it sooner.", "dummy_stun_mash");
+        pick("PARTNER'S LEVEL", "How well your partner plays when it is set to fight back.", "dummy_level", {{"RISES", 0}, {"1", 1}, {"2", 2}, {"3", 3}, {"4", 4}, {"5", 5}, {"6", 6}, {"7", 7}, {"8", 8}});
+        onOff("MOVE NUMBERS", "How fast each move is, and who can act first after it.", "frame_data");
+        const int drill = FeatureSetting("red_parry_drill") ? 1 : FeatureSetting("hit_confirm_drill") ? 2 : 0;
+        Row r;
+        r.label = "DRILL", r.value = std::array{"NONE", "RED PARRY", "HIT CONFIRM"}[static_cast<size_t>(drill)];
+        r.help = std::array{"Counts your tries at one skill.", "Block a hit, then parry the next one. It counts your tries.", "Your partner blocks at random. Go on with the combo only if you hit."}[static_cast<size_t>(drill)];
+        r.change = [drill](int by) {
+            const int next = (drill + by + 3) % 3;
+            SetFeatureValue("red_parry_drill", next == 1), SetFeatureValue("hit_confirm_drill", next == 2);
+        };
+        rows.push_back(r);
+        break;
+    }
+    case Page::Machine: {
+        pick("DIFFICULTY", "How hard arcade opponents are. Changes the fight, from the next run.", "board_difficulty",
+             {{"ORIGINAL", 0}, {"1 (EASIEST)", 1}, {"2", 2}, {"3", 3}, {"4", 4}, {"5", 5}, {"6", 6}, {"7", 7}, {"8 (HARDEST)", 8}});
+        pick("DAMAGE", "How much every hit takes. Changes the fight, from the next run.", "board_damage", {{"ORIGINAL", 0}, {"1 (LEAST)", 1}, {"2", 2}, {"3", 3}, {"4 (MOST)", 4}});
+        pick("CLOCK", "How fast the round's clock runs. Changes the fight, from the next run.", "board_timer", {{"ORIGINAL", 0}, {"1 (SLOWEST)", 1}, {"2", 2}, {"3", 3}, {"4 (FASTEST)", 4}});
+        pick("ROUNDS", "How many rounds win a fight. From the next run.", "board_rounds_cpu", {{"ORIGINAL", 0}, {"WIN 1", 1}, {"WIN 2", 2}, {"WIN 3", 3}});
+        const auto set = rows.back().change;
+        rows.back().change = [set](int by) { // (sparring's too)
+            set(by);
+            SetFeatureValue("board_rounds_vs", FeatureSetting("board_rounds_cpu"));
+        };
+        pick("BONUS GAMES", "The car and the basketballs between arcade fights. From the next run.", "board_bonus", {{"ON", 0}, {"OFF", 2}});
+        pick("CONTINUES", "Whether you can try again after losing in arcade. From the next run.", "board_continue", {{"ON", 0}, {"OFF", 2}});
+        break;
+    }
+    case Page::Fun: {
+        // (nothing here, or anywhere, makes a fight easier: the user, 2026-12-30. The board's own switches are the original's)
+        onOff("RIVAL'S BAR ALWAYS FULL", "Your opponent can use super arts all the time. Harder. Changes the fight.", "full_gauge_2");
+        onOff("RIVAL NEVER DIZZY", "Your opponent can not be stunned. Harder. Changes the fight.", "no_stun_2");
+        onOff("ONE HIT WINS", "Any hit ends the round, for both of you. Changes the fight.", "one_hit");
+        onOff("NO CLOCK", "The clock stands still. Changes the fight.", "infinite_time");
+        pick("FIGHT SPEED", "How fast fights go. Your timing will not be the same as in the arcade.", "solo_tempo",
+             {{"NORMAL", 0}, {"A LITTLE FASTER", 3}, {"FAST", 4}, {"VERY FAST", 5}});
         break;
     }
     case Page::Buttons:
@@ -531,6 +781,14 @@ void SoloMenu::Show() {
         case Page::Options: m_show.Go(To::Options, from); break;
         case Page::Buttons: m_show.Go(To::Buttons, from); break;
         case Page::Directions: m_show.Go(To::Directions, from); break;
+        case Page::Advanced: m_show.Go(To::Advanced, from); break;
+        case Page::Picture: m_show.Go(To::Picture, from); break;
+        case Page::Colour: m_show.Go(To::Colour, from); break;
+        case Page::FightScreen: m_show.Go(To::FightScreen, from); break;
+        case Page::Sound: m_show.Go(To::Sound, from); break;
+        case Page::Tools: m_show.Go(To::Tools, from); break;
+        case Page::Machine: m_show.Go(To::Machine, from); break;
+        case Page::Fun: m_show.Go(To::Fun, from); break;
         default: m_show.Go(To::Quit); break;
         }
         m_shown = place.page;
@@ -563,6 +821,7 @@ void SoloMenu::PressTitle(unsigned buttons) {
     } else if (place.page == Page::Maps) {
         if (buttons & recomp::kMenuConfirm) { // (a sparring match there, with the opponent as set in Training)
             SetFeatureValue("solo_stage", m_show.Stage());
+            cps3recomp::g_solo.touring = true;
             m_show.Leave();
             Later(Do::Sparring, ui::Show::kLeaves);
             m_show.Say(ui::Sound::Start);
@@ -593,6 +852,7 @@ void SoloMenu::PressTitle(unsigned buttons) {
             m_asked = row.act;
             Go(Page::Confirm);
         } else if (row.act == Do::Arcade) {
+            cps3recomp::g_solo.touring = false;
             m_show.Go(ui::Show::Page::Arcade, place.row);
             Later(Do::Arcade, 60);
             m_show.Say(ui::Sound::Enter);
@@ -604,6 +864,7 @@ void SoloMenu::PressTitle(unsigned buttons) {
             m_pending = row.act;
             m_show.Say(ui::Sound::Choose);
         } else if (row.act != Do::None) {
+            cps3recomp::g_solo.touring &= row.act != Do::Sparring && row.act != Do::Training;
             m_show.Fire();
             Later(row.act, 24);
             m_show.Say(ui::Sound::Start);

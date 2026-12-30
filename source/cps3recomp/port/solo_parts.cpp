@@ -2,6 +2,7 @@
 //
 // solo: what else is made on the player's PC from the player's own game file, once, with the portraits (--make-portraits FILE; beside FILE):
 //   solo_stages.bin   the menus' pictures of the stages
+//   solo_colors.bin   each fighter as they stand, and all the colours they can have (character select)
 //   stage3d.s3d       the 3D stage, from its recipe (stage3d.s3r where the program is: tools/stage3d/recipe.py): our shapes and paint, and
 //                     for each dot that is the game's own only where it is in the game's map of that stage
 //   and Gill's portrait and face, which character select does not have (solo_screens.cpp, Gill): into FILE with the others
@@ -19,12 +20,18 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <set>
 #include <string>
 #include <vector>
+
+namespace cps3recomp {
+bool ColourWord(uint32_t index, uint32_t &word); // (games/sfiii3/src/colours.cpp)
+}
 
 namespace {
 using Bytes = std::vector<uint8_t>;
 constexpr int kStages = 21, kMap = 1024;
+constexpr int kRemadeFrom = 100; // (a remade stage's 3D picture: its number and this, port/solo_ui.cpp)
 constexpr size_t kGill = 512 * 288 * 4; // (a picture as the game drew it)
 constexpr int kKept = 60; // (frames a stage has been on when its maps are taken)
 
@@ -322,6 +329,133 @@ bool Photographed(const std::string &scene, Image &out) {
     cps3recomp::native::g_scene.file = was;
     return good;
 }
+
+// ---- each fighter as they stand, before the round's FIGHT, whole turns of their stance, and their sets of colours. The colours are in the player's own
+// game: colour RAM's word for each (colours.cpp) is set 0's, and the next set's is so many words on: measured, every fighter in every set, 2026-12-30; Gill's hair also shimmers, its colours going round
+int NextSet(int who, uint32_t line) { // (words, for a line of 64 colours)
+    if (line == 0) {
+        return who == 0 ? 0x80 : 0x40;
+    }
+    return (who == 3 || who == 10) && line == 6 ? 0x40 : who == 5 && line >= 4 && line <= 6 ? 0xC0 : who == 7 && (line == 5 || line == 6) ? 0x80 : 0;
+}
+int SetsOf(int who) { // (Shin Akuma has two and no choice: the game gives the left side the first, the right side the second [seen in fights, 2026-12-30])
+    return who == 15 ? 2 : cps3recomp::SoloColours(who);
+}
+bool Standing(port::Port &p, int who, const std::filesystem::path &folder) {
+    constexpr int kMost = 260, kAfter = 90; // (frames kept, and how many into the round: nobody has come near by then)
+    std::vector<std::vector<uint16_t>> seen;
+    cps3recomp::g_solo.stands.clear();
+    int after = 0;
+    for (int i = 0; i < 1200 && after < kAfter; i++) {
+        p.Tick();
+        p.machine->audio.clear();
+        after += cps3recomp::g_solo.matchState() == 2;
+        if (cps3recomp::g_solo.stands.empty()) {
+            continue;
+        }
+        seen.push_back(cps3recomp::g_solo.stands);
+        if (seen.size() > kMost) {
+            seen.erase(seen.begin());
+        }
+    }
+    // (the shortest turn that the last frames go through again and again; or else their last picture)
+    const int all = static_cast<int>(seen.size());
+    if (all == 0) {
+        return false;
+    }
+    std::vector<int> name; // (which picture each frame is: the first frame that has it)
+    for (int i = 0; i < all; i++) {
+        int first = i && seen[static_cast<size_t>(i)] == seen[static_cast<size_t>(i - 1)] ? name.back() : i;
+        for (int k = 0; first == i && k < i; k++) {
+            first = name[static_cast<size_t>(k)] == k && seen[static_cast<size_t>(i)] == seen[static_cast<size_t>(k)] ? k : first;
+        }
+        name.push_back(first);
+    }
+    // One whole turn of the stance: the frames up to `end` that begin again as they began. As much of it as can be must have been seen twice (the first
+    // of these that anything passes): the opponent comes and ends it sooner for some
+    int turn = 1, end = all - 1;
+    for (const int least : {40, 12, 4}) {
+        int best = 0;
+        for (int t = 30; t < all - least; t++) {
+            int same = 0;
+            for (int i = t; i < all; i++) {
+                same = name[static_cast<size_t>(i)] == name[static_cast<size_t>(i - t)] ? same + 1 : 0;
+                if (same >= std::min(t, least) && t + std::min(same, t) > best && std::set<int>(name.begin() + i - t + 1, name.begin() + i + 1).size() >= 4) {
+                    best = t + std::min(same, t), turn = t, end = i;
+                }
+            }
+        }
+        if (best) {
+            break;
+        }
+    }
+    for (int t = 1; t < turn; t++) { // (several turns: one of them)
+        if (turn % t == 0 && std::equal(name.begin() + end - turn + 1 + t, name.begin() + end + 1, name.begin() + end - turn + 1)) {
+            turn = t;
+        }
+    }
+    const std::vector<std::vector<uint16_t>> cells(seen.begin() + end - turn + 1, seen.begin() + end + 1);
+    int left = 512, right = -1, top = 288, foot = -1;
+    std::array<uint8_t, 0x400> number{};
+    std::vector<uint16_t> used;
+    for (const auto &cell : cells) {
+        for (int y = 0; y < 288; y++) {
+            for (int x = 0; x < 512; x++) {
+                if (const uint16_t c = cell[static_cast<size_t>(y) * 512 + static_cast<size_t>(x)]) {
+                    left = std::min(left, x), right = std::max(right, x), top = std::min(top, y), foot = std::max(foot, y);
+                    if (!number[c] && used.size() < 255) {
+                        used.push_back(c);
+                        number[c] = static_cast<uint8_t>(used.size());
+                    }
+                }
+            }
+        }
+    }
+    if (used.empty()) {
+        return false;
+    }
+    struct Step {
+        const std::vector<uint16_t> *cell;
+        uint16_t frames;
+    };
+    std::vector<Step> steps;
+    for (const auto &cell : cells) {
+        if (steps.empty() || *steps.back().cell != cell) {
+            steps.push_back({&cell, 0});
+        }
+        steps.back().frames++;
+    }
+    Bytes out;
+    const auto put = [&](const void *what, size_t size) { out.insert(out.end(), static_cast<const uint8_t *>(what), static_cast<const uint8_t *>(what) + size); };
+    const uint16_t head[6] = {static_cast<uint16_t>(who), static_cast<uint16_t>(right - left + 1), static_cast<uint16_t>(foot - top + 1), static_cast<uint16_t>(steps.size()), static_cast<uint16_t>(used.size()), static_cast<uint16_t>(SetsOf(who))};
+    put(head, sizeof head);
+    for (int set = 0; set < SetsOf(who); set++) {
+        for (const uint16_t c : used) {
+            uint32_t word = 0;
+            const uint32_t index = c & 0x1FFu;
+            if (!cps3recomp::ColourWord(index, word)) {
+                return false;
+            }
+            const size_t at = ((static_cast<size_t>(word) + static_cast<size_t>(set * NextSet(who, index / 64))) ^ 1) * 2; // (the two of a pair lie the other way round there)
+            if (at + 1 >= p.roms.graphics.size()) {
+                return false;
+            }
+            const uint32_t v = static_cast<uint32_t>(p.roms.graphics[at] << 8 | p.roms.graphics[at + 1]);
+            const uint32_t rgb = 0xFF000000u | (v & 31) << 3 | (v >> 5 & 31) << 11 | (v >> 10 & 31) << 19;
+            put(&rgb, 4);
+        }
+    }
+    for (const Step &one : steps) {
+        put(&one.frames, 2);
+        for (int y = top; y <= foot; y++) {
+            for (int x = left; x <= right; x++) {
+                const uint16_t c = (*one.cell)[static_cast<size_t>(y) * 512 + static_cast<size_t>(x)];
+                out.push_back(c ? number[c] : 0);
+            }
+        }
+    }
+    return Write(folder / ("fighter" + std::to_string(who) + ".half"), out);
+}
 } // namespace
 
 namespace port {
@@ -374,6 +508,8 @@ bool MakeParts(Port &p, const std::string &portraits, int which, int of, std::st
     p.machine->gpuPicture = true;
     for (int s = which; s < kStages; s += of) {
         again();
+        cps3recomp::g_solo.makingFighter = s; // (as many fighters as stages: each is seen on one)
+        p.opt.autoPlay = true;
         cps3recomp::SetFeatureValue("stage", s + 1);
         int since = 0;
         for (int i = 0; i < 1200 && since < kKept; i++) {
@@ -393,7 +529,8 @@ bool MakeParts(Port &p, const std::string &portraits, int which, int of, std::st
                 }
             }
         }
-        Image view = StageView(s, maps);
+        const Image view = StageView(s, maps);
+        Image three; // (as World Tour shows it)
         if (s == recipeStage && recipeMap >= 0 && recipeMap < 4) {
             Bytes scene;
             if (!Cook(recipe, maps[static_cast<size_t>(recipeMap)], scene) || !Write(folder / "stage3d.s3d", scene)) {
@@ -401,18 +538,30 @@ bool MakeParts(Port &p, const std::string &portraits, int which, int of, std::st
                 return false;
             }
             if (Image own; Photographed(PathText(folder / "stage3d.s3d"), own)) {
-                view = own;
+                three = own;
             }
         }
-        Bytes out(8);
-        const int32_t size[2] = {view.w, view.h};
-        memcpy(out.data(), size, 8);
-        out.insert(out.end(), view.rgb.begin(), view.rgb.end());
-        if (!Write(folder / ("stage" + std::to_string(s) + ".half"), out)) {
+        const auto put = [&](const Image &im, int number) {
+            Bytes out(8);
+            const int32_t size[2] = {im.w, im.h};
+            memcpy(out.data(), size, 8);
+            out.insert(out.end(), im.rgb.begin(), im.rgb.end());
+            return Write(folder / ("stage" + std::to_string(number) + ".half"), out);
+        };
+        if (!put(view, s) || (three.w && !put(three, kRemadeFrom + s))) {
             error = "cannot write the stages' pictures";
             return false;
         }
+        const uint64_t until = std::exchange(p.opt.autoUntil, p.frame); // (nobody plays them now: they stand)
+        const bool stood = Standing(p, s, folder);
+        p.opt.autoUntil = until;
+        if (!stood) {
+            error = "fighter " + std::to_string(s) + " could not be taken";
+            return false;
+        }
     }
+    p.opt.autoPlay = true;
+    cps3recomp::g_solo.makingFighter = -1;
     cps3recomp::SetFeatureValue("stage", 0);
     p.machine->gpuPicture = gpu;
     if (which == 0) { // Gill: a fight he wins, as the first player
@@ -472,10 +621,26 @@ bool JoinParts(const std::string &portraits, std::string &error) {
         }
     }
     std::filesystem::remove(folder / "gill.half", ignored);
+    Bytes colours = {'S', 'O', 'L', 'O', 'C', 'O', 'L', '1'};
+    for (int who = 0; who < kStages; who++) {
+        const std::filesystem::path half = folder / ("fighter" + std::to_string(who) + ".half");
+        const Bytes from = Whole(half);
+        std::filesystem::remove(half, ignored);
+        if (from.empty()) {
+            error = error.empty() ? "fighter " + std::to_string(who) + "'s colours are missing" : error;
+        }
+        colours.insert(colours.end(), from.begin(), from.end());
+    }
+    if (error.empty() && !Write(folder / "solo_colors.bin", colours)) {
+        error = "cannot write the fighters' colours";
+    }
     Bytes out = {'S', 'S', 'T', 'G', kStages, 0, 0, 0};
-    for (int s = 0; s < kStages; s++) {
+    for (int s = 0; s < kRemadeFrom + kStages; s++) {
         const std::filesystem::path half = folder / ("stage" + std::to_string(s) + ".half");
         const Bytes from = Whole(half);
+        if (s >= kStages && from.empty()) { // (only the remade ones have a 3D picture)
+            continue;
+        }
         std::filesystem::remove(half, ignored);
         int32_t size[2] = {};
         memcpy(size, from.data(), from.size() >= 8 ? 8 : 0);

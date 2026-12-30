@@ -14,7 +14,7 @@
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 
 layout(std430, set = 0, binding = 0) readonly buffer Params {
-    uint width, height, pictureWidth, pictureHeight, rawAbove, overlayOn, pad0, pad1;
+    uint width, height, pictureWidth, pictureHeight, rawAbove, overlayOn, wide, pad1; // (wide: the frame in the middle of a picture of so many columns, black beside it; 0: it is the picture)
 } params;
 layout(set = 1, binding = 0, rgba8) uniform readonly image2D picture;
 layout(set = 1, binding = 1, rgba8) uniform readonly image2D overlay;
@@ -29,8 +29,11 @@ void main() {
     const uint x = min(uint(p.x), params.width - 1u), row = min(uint(p.y), rows - 1u);
     const bool raw = params.rawAbove != 0u && row < params.height;
     const uint y = params.rawAbove != 0u && !raw ? row - params.height : row;
-    const ivec2 from = ivec2(int(min(x * params.pictureWidth / params.width, 1023u)), int(min(y * params.pictureHeight / params.height, 255u)));
-    const uvec3 under = uvec3(imageLoad(picture, from).rgb * 255.0 + 0.5);
+    const uint wide = max(params.wide, params.pictureWidth);
+    const int column = int(x * wide / params.width) - int((wide - params.pictureWidth) / 2u);
+    const ivec2 from = ivec2(clamp(column, 0, 1023), int(min(y * params.pictureHeight / params.height, 255u)));
+    const bool beside = params.wide != 0u && (column < 0 || column >= int(params.pictureWidth));
+    const uvec3 under = beside ? uvec3(0u) : uvec3(imageLoad(picture, from).rgb * 255.0 + 0.5);
     uvec3 colour = under;
     if (!raw && params.overlayOn != 0u) {
         const uvec4 over = uvec4(imageLoad(overlay, ivec2(int(x), int(y))) * 255.0 + 0.5);

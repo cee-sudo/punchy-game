@@ -165,10 +165,15 @@ bool Scene3dFile::Load(const std::string &path, std::string &error) {
     return good;
 }
 
+// The lines the game raises all it draws by as it zooms (its global scrolls: 4 for each 64th, 3 columns across; measured 2026-12-30)
+static float Raised(const cps3recomp::native::Frame &f) {
+    return 4 * (64 - static_cast<float>(f.screen.zoomY));
+}
+
 void Scene3dFile::Whole(const cps3recomp::native::Frame &f, float out[16]) const {
     const float width = static_cast<float>(f.width);
     const float values[16] = {across * distance, up * distance, distance, 1, // (how far across and up a metre is at a metre away)
-                              width / 2 - static_cast<float>(f.sceneQuakeX), kFeet - eye * up - static_cast<float>(f.sceneQuakeY), Across(f, width / 2), static_cast<float>(f.sceneY) / up,
+                              width / 2 * static_cast<float>(f.screen.zoomX) / 64 - static_cast<float>(f.sceneQuakeX), kFeet - Raised(f) - eye * up - static_cast<float>(f.sceneQuakeY), Across(f, width / 2), static_cast<float>(f.sceneY) / up,
                               static_cast<float>(f.screen.zoomX) / 64 * width, static_cast<float>(f.screen.zoomY) / 64, static_cast<float>(f.height), cps3recomp::native::Screen::kZoomLines,
                               eye, closest, furthest, 0};
     std::copy(values, values + 16, out);
@@ -185,14 +190,15 @@ void Scene3dFile::View(const cps3recomp::native::Frame &f, float out[16]) const 
     // game's is a column there, and the feet's line is the game's
     const float width = static_cast<float>(f.width), height = static_cast<float>(f.height), here = Across(f, width / 2);
     const float high = eye + static_cast<float>(f.sceneY) / up;
-    const float level = kFeet - eye * up, D = distance;
+    const float level = kFeet - Raised(f) - eye * up, D = distance;
     // The whole picture's zoom (raster.h, Screen): the picture's column p shows the unzoomed p * zx, its line p the unzoomed
     // (p + 19) * zy - 19
     const float zx = static_cast<float>(f.screen.zoomX) / 64, zy = static_cast<float>(f.screen.zoomY) / 64, lines = cps3recomp::native::Screen::kZoomLines;
     // (rows of the matrix: times (x, y, z, 1))
     const float w[4] = {0, 1, 0, D};
     const float quakeX = static_cast<float>(f.sceneQuakeX), quakeY = static_cast<float>(f.sceneQuakeY);
-    float column[4] = {across * D, width / 2 - quakeX, 0, (width / 2 - quakeX) * D - here * across * D};           // (times d)
+    const float centre = width / 2 * zx; // (the zoom is about the picture's middle)
+    float column[4] = {across * D, centre - quakeX, 0, (centre - quakeX) * D - here * across * D};           // (times d)
     float line[4] = {0, level - quakeY, -up * D, (level - quakeY) * D + high * up * D};                             // (times d)
     float row[4][4];
     for (int i = 0; i < 4; i++) {

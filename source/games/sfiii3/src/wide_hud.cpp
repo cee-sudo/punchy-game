@@ -146,7 +146,7 @@ const uint8_t *Shown(const uint8_t *ss) {
     }
     std::memcpy(g_from.bytes.data(), ss, g_from.bytes.size());
     constexpr uint16_t kBlank = 0x0020;
-    if (static const bool filming = getenv("SOLO_NO_PANEL") != nullptr; filming) { // (filming: the fight alone, no bars and no words)
+    if (static const bool filming = getenv("SOLO_NO_PANEL") != nullptr; filming || (FeatureSetting("solo_bars") == 2 && Ram8(sfiii3::kMatchState) != 0)) { // (filming, or Advanced's LIFE BARS: the fight alone, no bars and no words)
         for (int row = 0; row < 2 * kRows; row++) {
             for (int column = 0; column < kColumns; column++) {
                 g_from.Set(row, column, kBlank);
@@ -172,7 +172,7 @@ const uint8_t *Shown(const uint8_t *ss) {
         }
     }
     g_to = g_from;
-    if (!g_spread || !panel) {
+    if (!g_spread || !panel || FeatureSetting("solo_bars") == 1) { // (1: where the arcade has them)
         return g_to.bytes.data();
     }
     // The round's wipe draws its lines into every character, the space too: what the space shows is the wipe (nothing, when
@@ -296,13 +296,14 @@ const uint8_t *Shown(const uint8_t *ss) {
 } // namespace
 
 void SoloScreensBeforeFrame(); // solo_screens.cpp
+bool WideNow(); // widescreen.cpp
 
 void WideHudBeforeFrame() {
     const bool match = (Ram8(sfiii3::kLocked[0]) == 0xFF || Ram8(sfiii3::kLocked[1]) == 0xFF) && Ram8(sfiii3::kMatchState) != 0;
     // (the match over, its fighters are let go while the stage still shows: the panel stays as it is until the winner's screen)
     static bool stays = false;
     stays = match || (stays && Ram8(sfiii3::kMatchState) == 9 && Ram8(0x020154A9) == 0);
-    g_spread = stays && FeatureOn("widescreen");
+    g_spread = stays && WideNow();
     native::g_shownText = Shown;
     SoloScreensBeforeFrame();
     // The ROUND and FIGHT! banners' lines and band: columns -7 to 393 of the board's picture, list priority 10, colours 0x7800-0x7BFF

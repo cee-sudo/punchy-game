@@ -1,4 +1,8 @@
-0.5.2
+0.5.3
+Pick your fighter's color: choose a fighter, then scroll through all their original colors right in the bubble
+The widescreen camera, fixed: backgrounds stay put near the edges, and super moves keep the stage in place
+An Advanced menu (in Options): 46 settings, and presets for Solo Edition and Arcade. 4:3, scanlines, colors, color-blind help, darker stages, slower practice, rewind and more
+Every controller you plug in now works in fights
 Choose your own keys for up, down, left and right: Options, then Directions
 A complete UI overhaul, with a fresh new launcher hitting the web, straight out of 1998
 The New York subway, rebuilt in full 3D! Trains thunder past while you fight.

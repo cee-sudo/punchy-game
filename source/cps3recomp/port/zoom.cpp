@@ -31,7 +31,8 @@ namespace {
 } // namespace
 
 bool Zoom::Possible() {
-    return !forbidden && cps3recomp::TheGame().focus != nullptr;
+    // (solo: none. A press by accident left the picture on one fighter, and only a touch screen had a way back: a player, 2026-12-30)
+    return !forbidden && !cps3recomp::g_solo.arcade && cps3recomp::TheGame().focus != nullptr;
 }
 
 void Zoom::Forbid(bool forbid) {

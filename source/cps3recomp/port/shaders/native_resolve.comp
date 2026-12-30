@@ -83,15 +83,17 @@ void main() {
             const uint mine = imageLoad(colours, ivec2(int(min(sx >> 16, 1023u)), 1344 + int(min(sy >> 16, 447u)))).r;
             colour = Over(colour, mine, 0u, 0x40000u);
         }
-    } else if (params.scene != 0u) {
+    } else if ((params.scene & 0xFFu) != 0u) {
         const vec4 stage = imageLoad(stage3d, p);
         // (on the game's own 32 steps of each colour: light in the air shows its bands, as in the game's own pictures)
         uvec3 under = min((uvec3(stage.rgb * 255.0 + 0.5) + 4u) >> 3, uvec3(31u)) << 3;
-        if (params.scene == 2u && stage.a < 1.0) { // (a hole in it, or an edge of one)
+        if ((params.scene & 0xFFu) == 2u && stage.a < 1.0) { // (a hole in it, or an edge of one)
             const uint c3 = imageLoad(colours, ivec2(int(min(sx >> 16, 1023u)), 1344 + int(min(sy >> 16, 447u)))).r;
             const uint there = Over(0u, c3, 0u, 0x40000u);
             under = min(under + uvec3(vec3(float(there & 0xFFu), float((there >> 8) & 0xFFu), float((there >> 16) & 0xFFu)) * (1.0 - stage.a) + 0.5), uvec3(255u));
         }
+        const uint dim = params.scene >> 8; // (solo: the stage darker, as native_gpu.cpp has the game's own stages)
+        under = (under * (dim == 0u ? 256u : dim == 1u ? 170u : dim == 2u ? 90u : 0u)) >> 8;
         colour = Over(under.r | (under.g << 8) | (under.b << 16), c, 0u, 0x40000u);
     } else {
         colour = rgb[c & 0x1FFFFu];

@@ -2,6 +2,8 @@
 // Copyright (C) 2026 Tommy McLeroy. Part of cps3recomp (sf3comp).
 #include "native_gpu.h"
 
+#include "../runtime/game.h" // (solo: STAGE darker)
+
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -298,7 +300,7 @@ SDL_GPUCommandBuffer *NativeGpu::Draw(SDL_GPUCommandBuffer *cmd, const cps3recom
     const uint32_t fx = f.screen.StepX(), fy = f.screen.StepY();
     const uint32_t gfx = guest ? f.guestScreen.StepX() : 0, gfy = guest ? f.guestScreen.StepY() : 0;
     const int32_t resolveParams[12] = {f.width, f.height, static_cast<int32_t>(fx), static_cast<int32_t>(fy), f.margin, f.textScrollY,
-                                       static_cast<int32_t>(f.textPalette), guest ? 1 : 0, static_cast<int32_t>(gfx), static_cast<int32_t>(gfy), bands ? 1 : 0, scene ? f.sceneBehind ? 2 : 1 : 0};
+                                       static_cast<int32_t>(f.textPalette), guest ? 1 : 0, static_cast<int32_t>(gfx), static_cast<int32_t>(gfy), bands ? 1 : 0, (scene ? f.sceneBehind ? 2 : 1 : 0) | std::clamp(cps3recomp::FeatureSetting("solo_dim"), 0, 3) << 8}; // (solo: how dark a 3D stage is, runtime/system.cpp has the others)
     // One upload of everything
     // (the overlay: sent when it changed)
     // (one column and one row past it are written too: NativeGpu::Overlay)
@@ -311,7 +313,8 @@ SDL_GPUCommandBuffer *NativeGpu::Draw(SDL_GPUCommandBuffer *cmd, const cps3recom
     const bool rawAbove = over && overlay->rawAbove;
     const int composedHeight = rawAbove ? 2 * shownHeight : shownHeight;
     const uint32_t composeParams[8] = {static_cast<uint32_t>(shownWidth), static_cast<uint32_t>(shownHeight), static_cast<uint32_t>(f.width),
-                                       static_cast<uint32_t>(f.height), rawAbove ? 1u : 0u, over ? 1u : 0u, 0, 0};
+                                       static_cast<uint32_t>(f.height), rawAbove ? 1u : 0u, over ? 1u : 0u,
+                                       over && overlay->wide > f.width ? static_cast<uint32_t>(overlay->wide) : 0u, 0};
     const uint32_t total = 32 + overlayBytes + 32 + 48 + tileBytes + (kRows + 1) * 4 + rowTileBytes + static_cast<uint32_t>(pages.size()) * kPage +
                            (colours ? kPaletteSize : 0) + (guestColours ? kPaletteSize + 48 * 4 : 0) + (scales ? 48 * 4 : 0) + kTextSize;
     if (!m_upload || m_uploadCapacity < total) {

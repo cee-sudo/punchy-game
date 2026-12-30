@@ -38,7 +38,7 @@ private:
 
 class SoloMenu {
 public:
-    enum class Page { Main, Tour, Maps, Training, Sparring, Practice, Options, Pause, Partner, Moves, Again, Continue, Confirm, Buttons, Directions };
+    enum class Page { Main, Tour, Maps, Training, Sparring, Practice, Options, Pause, Partner, Moves, Again, Continue, Confirm, Buttons, Directions, Advanced, Picture, Colour, FightScreen, Sound, Tools, Machine, Fun };
     enum class Do { None, Close, GoOn, Arcade, Training, Sparring, Restart, StartOver, Select, Title, Quit, FullScreen };
     enum class Blip { None, Move, Choose, Back };
 

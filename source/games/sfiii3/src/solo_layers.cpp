@@ -50,7 +50,9 @@ namespace {
         const uint8_t state = g.Read8(sfiii3::kMatchState);
         const bool shows = state && !(state >= kMatchOver && g.Read8(kMatchStep));
         const auto word = [&](uint32_t at) { return static_cast<int>(static_cast<int16_t>(g.Read8(at) << 8 | g.Read8(at + 1))); };
-        g.Board().SetListCamera({word(sfiii3::kCameraX), word(sfiii3::kCameraY), shows ? g.Read8(sfiii3::kStage) : -1, word(kQuakeX), word(kQuakeY)});
+        // (some super arts have the camera of their own, bg_w's chase: the normal one stays where it was; measured 2026-12-30)
+        const bool chase = (g.Read8(0x02026BD1) & 15) != 0;
+        g.Board().SetListCamera({word(chase ? sfiii3::kCameraX + 0x38 : sfiii3::kCameraX), word(chase ? sfiii3::kCameraX + 0x3C : sfiii3::kCameraY), shows ? g.Read8(sfiii3::kStage) : -1, word(kQuakeX), word(kQuakeY)});
     }
     void NoLayers(Guest &g) { // (a cleared screen's list: empty ones only)
         g.Board().SetListLayers({});

@@ -129,6 +129,7 @@ public:
     // For a wide picture played as on the board (the game's camera unchanged): how far the world is drawn from centred,
     // asked as each picture is drawn (Renderer::shift; none: 0)
     int (*worldShiftNow)() = nullptr;
+    void (*worldLayersNow)(native::Video &video, const uint8_t *spriteRam, int shift) = nullptr; // (solo: native::Video::over, for that shift)
     int WideMargin() const {
         return m_renderer.margin;
     }
@@ -271,6 +272,8 @@ private:
     float SceneComes() const;
     bool m_gpuReady = false;
     native::Video m_gpuVideo;
+    std::vector<uint8_t> m_dimmed; // (solo: the stage darker: which of the palette's colours, by 64)
+    int m_dim = 0, m_dimStage = -1;
     std::vector<uint8_t> m_gpuText;
     std::array<uint64_t, native::Textures::kPages> m_gpuPages{};
     uint64_t m_gpuColours = 0;

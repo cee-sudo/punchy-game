@@ -259,6 +259,7 @@ struct SoloSelect {
         int faceX = 0, faceY = 0; // the middle of its face on the screen
         int since = 0;           // frames since the fighter or the super art last changed
         bool random = false;     // the cursor is on the grid's last place: whoever comes
+        int colour = 0, colourWas = 0, colourWay = 1, colourSince = 99; // the set of colours, the one before it, which way it changed (1: the next), and since when
     } side[2];
     bool two = false, faces = false, band = false; // (faces: to choose from; band: some of them still on the screen)
     int age = 0, artAge = 0;     // frames since the screen, and since a super art is being chosen
@@ -266,7 +267,8 @@ struct SoloSelect {
     int winner = -1;             // the winner's screen: which side, with their words at the foot
     int turn = 0;                // whose choice is shown: 0 the player's, 1 the other side's
     int page = 0;                // frames since theirs began
-    int picked = -1, done = -1;  // ... since the fighter was taken, and the super art (-1: not yet)
+    int took = -1;               // ... since the fighter was taken: their bubble is open, a colour to be chosen in it (-1: not, or chosen)
+    int picked = -1, done = -1;  // ... since fighter and colour were chosen, and the super art (-1: not yet)
     int back = 999;              // ... since the fighter was given back
     int left = 0;                // where the faces' slanted band is: its left edge at the picture's middle line
     int frame = 0;               // (the game's, counted: what goes from one page to the next is timed by it)
@@ -277,6 +279,10 @@ struct SoloSelect {
 constexpr int kSoloColumns = 4, kSoloRows = 6, kSoloRandom = 0, kSoloShin = 2, kSoloGill = 3; // (their places)
 constexpr const char *kSoloGrid[kSoloRows][kSoloColumns] = {{"", "gouki", "shin", "gill"}, {"oro", "q", "remy", "urien"}, {"dudley", "hugo", "necro", "twelve"},
                                                             {"yun", "yang", "makoto", "elena"}, {"sean", "chunli", "ibuki", nullptr}, {"alex", "ryu", "ken", nullptr}};
+// How many sets of colours each has, by the game's number of them (measured, every fighter in every set, 2026-12-30: Gill's sixth is his seventh too)
+constexpr int SoloColours(int who) {
+    return who == 0 ? 6 : who == 15 ? 1 : 7;
+}
 constexpr int SoloPlace(const char *key) {
     for (int i = 0; i < kSoloRows * kSoloColumns; i++) {
         const char *a = kSoloGrid[i / kSoloColumns][i % kSoloColumns], *b = key;
@@ -295,7 +301,7 @@ struct SoloStage {
     const char *name;
 };
 constexpr SoloStage kSoloStages[] = {
-    {2, "NEW YORK SUBWAY (3D)"}, {12, "NEW YORK SUBWAY, NIGHT (KEN)"}, {3, "CASTLE ROOF (RYU)"}, {4, "HONG KONG (YUN)"}, {11, "HONG KONG, RAIN (YANG)"},
+    {2, "NEW YORK SUBWAY (ALEX)"}, {12, "NEW YORK SUBWAY, NIGHT (KEN)"}, {3, "CASTLE ROOF (RYU)"}, {4, "HONG KONG (YUN)"}, {11, "HONG KONG, RAIN (YANG)"},
     {5, "LONDON (DUDLEY)"}, {6, "BUILDING SITE (NECRO)"}, {20, "BUILDING SITE, NIGHT (TWELVE)"}, {7, "GREEN HOUSE (HUGO)"}, {8, "FIELDS (IBUKI)"},
     {9, "SAVANNA (ELENA)"}, {10, "HARBOR (ORO)"}, {13, "HARBOR, BRAZIL (SEAN)"}, {14, "JUNGLE RUINS (URIEN)"}, {15, "FOREST, GREEN MOON (AKUMA)"},
     {16, "FOREST, RED MOON (SHIN AKUMA)"}, {17, "MARKET (CHUN-LI)"}, {18, "OLD HOUSE (MAKOTO)"}, {21, "STONE HEADS (REMY)"}, {1, "TEMPLE (GILL)"}, {0, "RANDOM"}};
@@ -325,6 +331,7 @@ struct Solo {
     bool (*rivalsScreen)(const SoloRivals &, uint32_t *, int, int) = nullptr; // the next opponent
     bool (*winnerScreen)(const SoloWinner &, uint32_t *, int, int) = nullptr; // after a fight
     const char *title = nullptr;               // the window's name
+    bool touring = false;                      // play was begun from World Tour: the only place with the 3D stages (the user, 2026-12-30); everywhere else the original's
     bool between = false;                      // a run begun from the menu is on its way to character select: the window goes on with the menu's last picture (port/solo_ui.h, Between)
     void (*arcade)(Machine &) = nullptr;       // an arcade run, from character select
     void (*training)(Machine &) = nullptr;     // a training session, from character select
@@ -340,6 +347,7 @@ struct Solo {
     const char *(*character)() = nullptr;      // the player's fighter, by name (nullptr: none)
     int (*choosing)() = nullptr;               // 0 no, 1 the player's fighter, 2 their super art, 3 and 4 the other side's, 5 the first opponent
     void (*keepSound)(Machine &, const std::function<void()> &) = nullptr; // does it with the music left going on as it was
+    bool (*backToColour)() = nullptr;          // Back at the super arts: the colour again (false: there is none to choose)
     int (*matchState)() = nullptr;             // 0 no match, 1 its beginning, 2 a round fought...
     void (*menuMusic)(Machine &, std::vector<int16_t> &) = nullptr; // a frame of the main menu's music (no game goes on then)
     void (*pauseMusic)(Machine &, std::vector<int16_t> &) = nullptr; // a frame of the paused game's sound (the game stands still)
@@ -350,6 +358,8 @@ struct Solo {
     bool (*playing)() = nullptr;               // a run or a session started from the menus is on
     void (*portraitDrawn)(const char *key, const std::vector<uint32_t> &, bool face) = nullptr; // (only while they are made: port/solo_portraits.cpp)
     bool gillOnBar = false;                    // (in that fight, once: his face is on the life bar in this frame's picture)
+    int makingFighter = -1;                    // (then too: the first player made this fighter, to be taken as they stand: port/solo_parts.cpp)
+    std::vector<uint16_t> stands;              // (... and there: a frame of them, 512 x 288, each dot the number of its colour in colour RAM, 0: nothing)
     bool makingGill = false;                   // (then too: a fight he wins, until his pictures are taken: solo_screens.cpp, MakeGill)
 };
 inline Solo g_solo;

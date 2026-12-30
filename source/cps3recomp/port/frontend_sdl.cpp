@@ -16,6 +16,7 @@
 #include "loading.h"
 
 #include "../runtime/game.h"
+#include "../runtime/solo_look.h"
 #include "../runtime/solo_volume.h"
 #include "../../assets/icon/icon_png.h"
 #include "../recomp-common/icon.h"
@@ -785,6 +786,7 @@ int RunWindowed(Port &port) {
     // recomp-common/menu_buttons.h)
     bool stickWaiting = false;
     uint64_t startPausedAt = 0; // (solo: when Start alone last opened or closed the menu)
+    bool away = false;       // solo: another window is in front
     bool chooseBack = false; // solo: Back was pressed at character select (its sound is still to be made)
     auto toggleMenu = [&]() {
         if (port.net) {
@@ -913,8 +915,11 @@ int RunWindowed(Port &port) {
         uint64_t held = 0;
         for (int player = 0; player < Players() && player < Machine::kMaxPlayers; player++) {
             uint16_t one = ReadKeyboard(keys, player);
-            if (player < recomp::kBindMaxPlayers && playerPads[player]) {
+            if (!g_solo.arcade && player < recomp::kBindMaxPlayers && playerPads[player]) {
                 one |= ReadGamepad(playerPads[player], player);
+            }
+            for (size_t i = 0; g_solo.arcade && player == 0 && i < gamepads.size(); i++) { // (solo: every gamepad is the player's, below)
+                one |= ReadGamepad(gamepads[i], 0);
             }
             held |= static_cast<uint64_t>(one) << (16 * player);
         }
@@ -1206,7 +1211,7 @@ int RunWindowed(Port &port) {
         if (blips) {
             const std::vector<int16_t> sound = SoloMenu::Sound(blip, port.machine->board.Samples(), port.machine->board.SamplesSize());
             SDL_ClearAudioStream(blips);
-            SDL_SetAudioStreamGain(blips, port.menu.muted || audioLog ? 0.0f : (10 - FeatureValue("solo_volume")) / 10.0f);
+            SDL_SetAudioStreamGain(blips, port.menu.muted || audioLog ? 0.0f : (10 - FeatureValue("solo_volume")) * (10 - FeatureValue("solo_menu_sounds")) / 100.0f);
             SDL_PutAudioStreamData(blips, sound.data(), static_cast<int>(sound.size() * sizeof(int16_t)));
         }
     };
@@ -1235,7 +1240,7 @@ int RunWindowed(Port &port) {
         }
         if (stream) {
             SDL_ClearAudioStream(stream);
-            SDL_SetAudioStreamGain(stream, port.menu.muted || audioLog ? 0.0f : (10 - FeatureValue("solo_volume")) / 10.0f);
+            SDL_SetAudioStreamGain(stream, port.menu.muted || audioLog ? 0.0f : (10 - FeatureValue("solo_volume")) * (10 - FeatureValue("solo_menu_sounds")) / 100.0f);
             SDL_PutAudioStreamData(stream, noise.samples, static_cast<int>(noise.frames * 2 * sizeof(int16_t)));
             SDL_FlushAudioStream(stream);
         }
@@ -1248,6 +1253,14 @@ int RunWindowed(Port &port) {
             port.menu.solo.Open(SoloMenu::Page::Main);
         }
         idleMouse.Frame(port.menu.IsOpen() || port.leaving || crtPicture.IsOpen() || buttonSetup.IsOpen());
+        // (solo: another window is in front: WHEN YOU SWITCH AWAY)
+        away = g_solo.arcade && window && !(SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS);
+        if (static bool was = false; away != was) {
+            was = away;
+            if (away && FeatureValue("solo_away") == 2 && !port.menu.IsOpen() && !port.net && g_solo.matchState && g_solo.matchState() == 2) {
+                toggleMenu();
+            }
+        }
         if (cps3recomp::TakeMenuAsk() && !port.menu.IsOpen() && !port.net) {
             toggleMenu(); // (the game's sources asked for it: a mode over)
         }
@@ -1420,6 +1433,12 @@ int RunWindowed(Port &port) {
                     toggleMenu();
                 } else if (KeyBound(ev.key.scancode)) {
                     // (a key the player has given to the game does only that)
+                } else if (!port.menu.IsOpen() && port.PracticeOn() && (ev.key.scancode == SDL_SCANCODE_BACKSPACE || ev.key.scancode == SDL_SCANCODE_RIGHTBRACKET)) {
+                    if (!ev.key.repeat) { // (solo: SAVE A SPOT, in practice)
+                        ev.key.scancode == SDL_SCANCODE_BACKSPACE ? port.Key('k', kKeyRestart) : port.Key(']');
+                    }
+                } else if (g_solo.arcade && ev.key.scancode != SDL_SCANCODE_F11 && ev.key.scancode != SDL_SCANCODE_RETURN && ev.key.scancode != SDL_SCANCODE_F12) {
+                    // (solo: no key does anything the menus do not show: a save state, the speed, a reset or the board's test came on by accident)
                 } else if (port.net && ev.key.scancode == SDL_SCANCODE_T && !ev.key.repeat) {
                     chatOpen(true);
                     openedByT = port.typing ? SDL_GetTicks() : 0;
@@ -1481,6 +1500,8 @@ int RunWindowed(Port &port) {
                     stickWaiting = false;
                 } else if (ButtonBound(static_cast<SDL_GamepadButton>(ev.gbutton.button))) {
                     // (a button the player has given to the game does only that)
+                } else if (g_solo.arcade && !(ev.gbutton.button == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER && port.PracticeOn() && !port.menu.IsOpen()) && (Shoulder(ev.gbutton.button) || ev.gbutton.button == SDL_GAMEPAD_BUTTON_RIGHT_STICK)) {
+                    // (solo: as the keys above)
                 } else if (ev.gbutton.button == SDL_GAMEPAD_BUTTON_LEFT_STICK && Zoom::Possible() && !port.menu.IsOpen()) {
                     stickWaiting = true;
                 } else if (recomp::sdl::MenuButton(static_cast<SDL_GamepadButton>(ev.gbutton.button))) {
@@ -1601,11 +1622,14 @@ int RunWindowed(Port &port) {
                     SDL_VirtualJoystickDesc desc;
                     SDL_INIT_INTERFACE(&desc);
                     desc.type = SDL_JOYSTICK_TYPE_GAMEPAD, desc.vendor_id = getenv("SOLO_BOX") ? 0x045E : 0, desc.product_id = getenv("SOLO_BOX") ? 0x028E : 1, desc.naxes = SDL_GAMEPAD_AXIS_COUNT, desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+                    if (getenv("SOLO_PAD_SECOND")) { // (... another before it, never touched)
+                        SDL_AttachVirtualJoystick(&desc);
+                    }
                     return SDL_AttachVirtualJoystick(&desc);
                 }();
                 joystick = joystick ? joystick : SDL_OpenJoystick(id);
                 static constexpr std::pair<char, int> kNames[] = {{'a', SDL_GAMEPAD_BUTTON_SOUTH}, {'b', SDL_GAMEPAD_BUTTON_EAST}, {'x', SDL_GAMEPAD_BUTTON_WEST}, {'y', SDL_GAMEPAD_BUTTON_NORTH}, {'u', SDL_GAMEPAD_BUTTON_DPAD_UP},
-                                                                  {'d', SDL_GAMEPAD_BUTTON_DPAD_DOWN}, {'l', SDL_GAMEPAD_BUTTON_DPAD_LEFT}, {'r', SDL_GAMEPAD_BUTTON_DPAD_RIGHT}, {'s', SDL_GAMEPAD_BUTTON_START}};
+                                                                  {'d', SDL_GAMEPAD_BUTTON_DPAD_DOWN}, {'l', SDL_GAMEPAD_BUTTON_DPAD_LEFT}, {'r', SDL_GAMEPAD_BUTTON_DPAD_RIGHT}, {'s', SDL_GAMEPAD_BUTTON_START}, {'k', SDL_GAMEPAD_BUTTON_LEFT_SHOULDER}, {'t', -1}}; // (t: the left trigger)
                 for (const auto &[name, button] : kNames) {
                     bool down = false;
                     for (const char *at = script; at && *at; at = strchr(at, ',') ? strchr(at, ',') + 1 : nullptr) {
@@ -1613,7 +1637,7 @@ int RunWindowed(Port &port) {
                         const uint64_t when = strtoull(at, &end, 10), now = SDL_GetTicks();
                         down |= *end == ':' && end[1] == name && now >= when && now < when + 100;
                     }
-                    SDL_SetJoystickVirtualButton(joystick, button, down);
+                    button < 0 ? SDL_SetJoystickVirtualAxis(joystick, SDL_GAMEPAD_AXIS_LEFT_TRIGGER, down ? 32767 : -32768) : SDL_SetJoystickVirtualButton(joystick, button, down);
                 }
             }
             // The keyboard is every player's (each has the keys chosen for it); each gamepad is the player's the
@@ -1630,7 +1654,7 @@ int RunWindowed(Port &port) {
                 for (int player = 0; player < Players(); player++) {
                     pads[player] |= ReadKeyboard(keys, player);
                 }
-                port.service = keys[SDL_SCANCODE_9] && !KeyBound(SDL_SCANCODE_9);
+                port.service = !g_solo.arcade && keys[SDL_SCANCODE_9] && !KeyBound(SDL_SCANCODE_9);
             }
             bool hurry = multi && keys[SDL_SCANCODE_F] && !KeyBound(SDL_SCANCODE_F);
             // (rewind: R held, or a gamepad's left trigger below; port.h, Rewind)
@@ -1681,8 +1705,13 @@ int RunWindowed(Port &port) {
                 recomp::AssignPads(padChoices, gamepads.data(), static_cast<int>(gamepads.size()), Players(), playerPads);
                 padsGivenFor = Players();
             }
-            for (int i = 0; i < Players() && i < recomp::kBindMaxPlayers && i < Machine::kMaxPlayers; i++) {
-                SDL_Gamepad *const gp = playerPads[i];
+            // solo: one plays, so every gamepad is the player's. (Given out in the order they came, one after another was player 2's: it worked in the
+            // menus, which hear both, and did nothing in a fight, where a second pad, a wheel or a pad's own second device had come first)
+            const bool everyPad = g_solo.arcade != nullptr;
+            const int padCount = everyPad ? static_cast<int>(gamepads.size()) : std::min({Players(), static_cast<int>(recomp::kBindMaxPlayers), static_cast<int>(Machine::kMaxPlayers)});
+            for (int from = 0; from < padCount; from++) {
+                const int i = everyPad ? 0 : from;
+                SDL_Gamepad *const gp = everyPad ? gamepads[static_cast<size_t>(from)] : playerPads[i];
                 if (!gp) continue;
                 uint16_t read = ReadGamepad(gp, i);
                 // solo: outside the fights a gamepad's A chooses and its B goes back, as everywhere (A is a light kick in a fight, and a kick goes back:
@@ -1697,14 +1726,18 @@ int RunWindowed(Port &port) {
                     analog = v > 300 && v < 32000;
                 }
                 if (g_solo.arcade && !buttonSetup.IsOpen() && analog) {
-                    static bool was[recomp::kBindMaxPlayers][2] = {}, ours[recomp::kBindMaxPlayers][2] = {};
+                    struct Pressed {
+                        bool was[2] = {}, ours[2] = {};
+                    };
+                    static std::map<SDL_JoystickID, Pressed> pressed;
+                    auto &[was, ours] = pressed[SDL_GetGamepadID(gp)];
                     const bool outside = port.menu.IsOpen() || (g_solo.playing && g_solo.playing() && g_solo.matchState && (g_solo.matchState() == 0 || g_solo.matchState() == 9));
                     for (int b = 0; b < 2; b++) {
                         const SDL_GamepadButton button = b ? SDL_GAMEPAD_BUTTON_EAST : SDL_GAMEPAD_BUTTON_SOUTH;
                         const bool down = SDL_GetGamepadButton(gp, button);
-                        ours[i][b] = down && (was[i][b] ? ours[i][b] : outside);
-                        was[i][b] = down;
-                        if (ours[i][b]) {
+                        ours[b] = down && (was[b] ? ours[b] : outside);
+                        was[b] = down;
+                        if (ours[b]) {
                             for (int action = 0; action < Table().table.count; action++) {
                                 read &= static_cast<uint16_t>(~(g_bindings.pad[i][action].button == button ? Table().bits[action] : 0));
                             }
@@ -1773,7 +1806,7 @@ int RunWindowed(Port &port) {
             if (buttonSetup.IsOpen() || giving) {
                 pressed = 0;
                 heldAtClose = previousPad; // (what it was set up with is not the game's until let go)
-            } else if (menuChord.Step(playerPads, std::min(Players(), recomp::kBindMaxPlayers))) {
+            } else if (g_solo.arcade ? menuChord.Step(gamepads.data(), static_cast<int>(gamepads.size())) : menuChord.Step(playerPads, std::min(Players(), recomp::kBindMaxPlayers))) {
                 if (!startPausedAt || SDL_GetTicks() - startPausedAt > 500) { // (solo: Start alone has just done it)
                     toggleMenu();
                 }
@@ -1959,11 +1992,17 @@ int RunWindowed(Port &port) {
         int width = 0, height = 0;
         presenter.Size(width, height);
         presenter.SetScaling(DisplayScaling());
-        presenter.SetScanlines(g_solo.arcade && FeatureValue("solo_lines")); // solo
+        {
+            // solo: (Advanced, PICTURE and COLOUR)
+            static constexpr int kLines[] = {0, 64, 30, 130}; // (off, on: as Fightcade has them, light, strong)
+            presenter.SetScanlines(g_solo.arcade ? kLines[std::clamp(FeatureValue("solo_lines"), 0, 3)] : 0);
+            float look[12];
+            presenter.SetLook(g_solo.arcade && SoloLook(look) ? look : nullptr);
+        }
         // (full screen in an arcade resolution: the picture fills the screen's mode, whose shape the monitor gives it; a
         // super resolution's columns stretched over its many, its lines one for one; one of 240 lines, the board's 224 in
         // its middle: ArcadeLines)
-        SDL_FRect where = FitPicture(width, height, port.ShownWidth(), Video::kHeight, arcadeScreen ? Shape::Fill : DisplayShape(), DisplayScaling());
+        SDL_FRect where = FitPicture(width, height, port.MenuAcross(), Video::kHeight, arcadeScreen ? Shape::Fill : DisplayShape(), DisplayScaling());
         if (arcadeScreen) {
             where = recomp::sdl::ArcadeLines(where, height, Video::kHeight);
         }
@@ -2035,7 +2074,7 @@ int RunWindowed(Port &port) {
             int wantHeight2 = wantHeight;
             if (port.menu.solo.IsOpen()) { // solo: its menus are drawn on the game's own pixels
                 own = true;
-                wantWidth = port.ShownWidth();
+                wantWidth = port.MenuAcross();
                 wantHeight2 = Video::kHeight;
             }
             if ((own ? wantWidth : 0) != menuWantWidth || (own ? wantHeight2 : 0) != menuWantHeight) {
@@ -2236,7 +2275,7 @@ int RunWindowed(Port &port) {
                     tune.given = 0;
                 }
                 tune.level = wanted ? 1 : std::max(0.0, tune.level - static_cast<double>(now - tune.last) / 400);
-                SDL_SetAudioStreamGain(tune.stream, port.menu.muted || audioLog ? 0.0f : static_cast<float>((10 - FeatureValue("solo_volume")) / 10.0 * (10 - cps3recomp::MusicDown()) / 10.0 * tune.level * tune.level));
+                SDL_SetAudioStreamGain(tune.stream, port.menu.muted || audioLog || (away && FeatureValue("solo_away")) ? 0.0f : static_cast<float>((10 - FeatureValue("solo_volume")) / 10.0 * (10 - cps3recomp::MusicDown()) / 10.0 * tune.level * tune.level));
                 while (tune.level > 0 && SDL_GetAudioStreamQueued(tune.stream) < 48000 * 4) { // (a second: a run being begun holds the window up for 0.34 s at a time [measured])
                     const bool opens = tune.given < tune.opening.size() / 2;
                     const uint32_t at = static_cast<uint32_t>(tune.given % tune.frames), many = std::min<uint32_t>(2400, (opens ? static_cast<uint32_t>(tune.opening.size() / 2) : tune.frames) - at);
@@ -2368,7 +2407,7 @@ int RunWindowed(Port &port) {
                     port.MenuOverlay(menuPicture, menuWidth, menuHeight, menuWantWidth, menuWantHeight);
                     menuVersion++;
                 }
-                const NativeGpu::Overlay over = {menuPicture.data(), static_cast<int>(menuWidth), static_cast<int>(menuHeight), false, menuVersion};
+                const NativeGpu::Overlay over = {menuPicture.data(), static_cast<int>(menuWidth), static_cast<int>(menuHeight), false, menuVersion, port.MenuAcross()};
                 presenter.ShowNative(*gpuFrame, port.machine->GpuVideo(), port.machine->GpuText(), where, &over);
                 menuPlace = {where.x, where.y, where.w, where.h, static_cast<int>(menuWidth), static_cast<int>(menuHeight)};
             } else {
@@ -2418,7 +2457,8 @@ int RunWindowed(Port &port) {
 
         // (the game's time to the screen's: under 1 slowed, over 1 faster than the board)
         const auto rate = port.menu.GameRate();
-        const double pace = port.paused ? 1.0 : static_cast<double>(rate.frames) / rate.ticks;
+        const double slowed = g_solo.arcade && !port.net && !port.menu.IsOpen() ? SoloSpeed() : 1.0; // (solo: GAME SPEED)
+        const double pace = (port.paused ? 1.0 : static_cast<double>(rate.frames) / rate.ticks) * slowed;
         const uint64_t workFrom = NowNs();
         if (static const bool told = getenv("SOLO_TIMES") != nullptr; told) { // (the checks: how long each frame took, the one before's drawing with it)
             static uint64_t last = 0;
@@ -2460,7 +2500,7 @@ int RunWindowed(Port &port) {
 
         drainSink(); // (the checks' sink: what a device would have taken by now)
         if (audio) {
-            const float volume = port.menu.muted || audioLog ? 0.0f : (10 - FeatureValue("solo_volume")) / 10.0f; // solo: the Volume row
+            const float volume = port.menu.muted || audioLog || (away && FeatureValue("solo_away")) ? 0.0f : (10 - FeatureValue("solo_volume")) / 10.0f; // solo: the Volume row
             if (volume != heardVolume) {
                 heardVolume = volume;
                 SDL_SetAudioStreamGain(audio, volume);
@@ -2505,6 +2545,11 @@ int RunWindowed(Port &port) {
                 if (port.frame % 30 == 0) {
                     fprintf(stderr, "loud %llu %.0f\n", static_cast<unsigned long long>(port.frame), 10 * std::log10(sum / static_cast<double>(std::max<size_t>(many, 1)) + 1e-10));
                     sum = 0, many = 0;
+                }
+            }
+            if (g_solo.arcade && FeatureValue("solo_mono")) { // (solo: both sides the same, for one speaker or one ear)
+                for (size_t i = 0; i + 1 < heard.size(); i += 2) {
+                    heard[i] = heard[i + 1] = static_cast<int16_t>((heard[i] + heard[i + 1]) / 2);
                 }
             }
             onTitle = false;
@@ -2643,7 +2688,7 @@ int RunWindowed(Port &port) {
         } else if (!port.opt.unthrottled && !FastForward()) {
             Arcade().BoardPace(arcadeScreen); // (in an arcade mode, the rate as measured in the log)
             if (!redone) {
-                nextFrame += static_cast<uint64_t>(kFrameNs);
+                nextFrame += static_cast<uint64_t>(kFrameNs / slowed);
             }
             const uint64_t now = SDL_GetTicksNS();
             if (now > nextFrame && now - nextFrame > 100000000ull) {
