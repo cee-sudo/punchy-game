@@ -14,7 +14,7 @@ Version 0.5.6<br>
 
 <table>
 <tr><td width="130"><b>Arcade</b></td><td width="150"><i>Finished</i></td><td>1:1 with the original opponents and difficulty.</td></tr>
-<tr><td width="130"><b>Sparring</b></td><td width="150"><i>Unfinished</i></td><td>Full matches against bots built from Fightcade replays, made to be a tougher fight than the game's own CPU. You can play it now, the bots are still being worked on.</td></tr>
+<tr><td width="130"><b>Sparring</b></td><td width="150"><i>Unfinished</i></td><td>Full matches against bots built from Fightcade replays, made to be a tougher fight than the game's own CPU.</td></tr>
 <tr><td width="130"><b>Practice</b></td><td width="150"><i>Unfinished</i></td><td>Hit boxes<br>Startup, recovery and advantage for every move you do<br>Parry timing, down to how early or late you were<br>Red parry and hit confirm drills<br>Slow motion, rewind and save points</td></tr>
 <tr><td width="130"><b>Trials</b></td><td width="150"><i>Unfinished</i></td><td>A more focused form of practice:<br>Combos<br>Parries<br>Hit confirms<br>Anti-airs<br>Punishes<br>etc.</td></tr>
 <tr><td width="130"><b>World Tour</b></td><td width="150"><i>Unfinished</i></td><td>Inspired by the one in Alpha 3, with stages rebuilt in 3D. New York is the only one so far.</td></tr>
