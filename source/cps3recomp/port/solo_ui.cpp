@@ -32,7 +32,7 @@ constexpr Rgb kPaper{238, 234, 224}, kInk{18, 18, 20}, kHot{255, 106, 0}, kGrid{
 constexpr int kBeat = 120, kReach = 44; // (one pulse: a bar of the music, or without it so many ticks; how far the grey dots go)
 constexpr double kLean = .5; // (every slanted edge: one dot aside for two up, so that its steps are all alike: "make this line of pixels no broken", the user, 2026-12-28)
 constexpr double kTilt = 22 * kPi / 180;
-constexpr const char *kVersion = "VER 0.5.4";
+constexpr const char *kVersion = "VER 0.5.5";
 
 double Clamp(double x) {
     return std::clamp(x, 0.0, 1.0);
@@ -241,6 +241,23 @@ void Words(const Paper &p, int x, int y, const std::string &text, Rgb c, int roo
     }
     return w;
 }
+std::vector<std::string> Broken(const std::string &text, int room, int (*width)(const std::string &) = TinyWidth) { // (into lines no wider than that)
+    std::vector<std::string> out;
+    std::string line;
+    for (size_t at = 0; at < text.size();) {
+        const size_t end = std::min(text.find(' ', at), text.size());
+        const std::string word = text.substr(at, end - at), with = line.empty() ? word : line + " " + word;
+        if (!line.empty() && width(with) > room) {
+            out.push_back(line);
+            line = word;
+        } else {
+            line = with;
+        }
+        at = end + 1;
+    }
+    out.push_back(line);
+    return out;
+}
 void Tiny(const Paper &p, int x, int y, const std::string &text, Rgb c) {
     for (const char ch : text) {
         const Sprite *s = Glyph(kTiny, ch);
@@ -395,10 +412,10 @@ void Land(uint32_t *px, const Turned &at, double p) {
         }
         return far + kStep + kFade;
     }();
-    static std::vector<uint32_t> grid(kWide * kHigh);
-    static std::vector<int16_t> full(kWide * kHigh);
-    std::fill(grid.begin(), grid.end(), 0);
-    std::fill(full.begin(), full.end(), int16_t{-1});
+    static std::vector<uint32_t> grid;
+    static std::vector<int16_t> full;
+    grid.assign(static_cast<size_t>(kWide) * kHigh, 0);
+    full.assign(static_cast<size_t>(kWide) * kHigh, int16_t{-1});
     Meridians({grid.data()}, at, true, kInk);
     const auto &net = Net();
     const double ct = std::cos(kTilt), st = std::sin(kTilt), cs = std::cos(at.spin), ss = std::sin(at.spin);
@@ -555,7 +572,8 @@ Shape Hull(Shape s) { // (the smallest rounded-out shape holding all the points)
     return out;
 }
 void Bag(uint32_t *px, int n, double beat, double up, double spread) { // (n: ticks since the button was pressed; up: dots higher than it hangs)
-    constexpr double kHigh_ = 112, kHalf = 24.5, kStrap = 27, kMid = 0.54, kAcross = 424, kEye = -14, kFar = 380;
+    constexpr double kHigh_ = 112, kHalf = 24.5, kStrap = 27, kMid = 0.54, kEye = -14, kFar = 380;
+    const double kAcross = On(424, 332);
     constexpr int kLinks = 11, kLast = static_cast<int>(std::size(kBag));
     int i = std::max(0, n - kBagFrom);
     i = i < kLast ? i : kLast - kBagLoop + (i - kLast) % kBagLoop;
@@ -607,7 +625,7 @@ void Bag(uint32_t *px, int n, double beat, double up, double spread) { // (n: ti
         for (int b = -28; b <= 28; b++) {
             for (int a = -26; a <= 26; a++) {
                 const double X = kAcross + a * 8 + (b & 1) * 4, Y = 108 + b * 6, u = X / kDot;
-                if (X <= 280 || X > kWide + 4 || Y <= -4 || Y > kHigh + 3) {
+                if (X <= On(280, 290) || X > kWide + 4 || Y <= -4 || Y > kHigh + 3) {
                     continue;
                 }
                 double best = 1e9, clear = 1e9;
@@ -646,9 +664,10 @@ void Bag(uint32_t *px, int n, double beat, double up, double spread) { // (n: ti
             ribbon(k, {150, 147, 140});
         }
     }
-    static std::vector<uint32_t> shape(kWide * kHigh);
-    static std::vector<uint8_t> body(kWide * kHigh);
-    std::fill(shape.begin(), shape.end(), 0);
+    static std::vector<uint32_t> shape;
+    static std::vector<uint8_t> body;
+    shape.assign(static_cast<size_t>(kWide) * kHigh, 0);
+    body.resize(shape.size());
     Paper{shape.data()}.Fill(hull, kInk);
     for (size_t k = 0; k < body.size(); k++) {
         body[k] = shape[k] != 0;
@@ -839,7 +858,7 @@ double Rolled(double t) { // (the beginning: how much of its way the globe has g
 Show::Ball Show::BallNow() const {
     if (const double t = Since(m_born); t < 4 * kStep) { // (it grows in the middle and, still growing, rolls off to its place, along a curve: first aside, then down)
         const double r = 76 * Quick(t / 40), k = Rolled(t), down = std::pow(k, 1.6);
-        return {256 + (m_home.x - 256) * k, 112 + (m_home.y - 112) * down, r + (m_home.r - r) * k};
+        return {kWide / 2 + (m_home.x - kWide / 2) * k, 112 + (m_home.y - 112) * down, r + (m_home.r - r) * k};
     }
     const double k = Glide(Since(m_ballBegan), m_ballTakes), aside = At(m_aside);
     return {m_ballFrom.x + (m_ballTo.x - m_ballFrom.x) * k + 290 * aside, m_ballFrom.y + (m_ballTo.y - m_ballFrom.y) * k + 30 * aside, m_ballFrom.r + (m_ballTo.r - m_ballFrom.r) * k};
@@ -890,7 +909,7 @@ bool Show::Tick(uint64_t now) {
             LineTo(-1, 0);
             m_oldTitle = m_title, m_oldTitleFrom = 1, m_headOut = t, m_title.clear();
             m_solidFrom = SolidNow(), m_solidAt = t, m_solidUp = false;
-            BallTo({150, 116, 70}, 4, 36);
+            BallTo({On(150.0, 98.0), 116, 70}, 4, 36);
             m_shrink = {0, 1, t + 32, 24, 0};
             g_ringed = true;
         }
@@ -1016,7 +1035,7 @@ void Show::Off() { // (the blink is over: everything goes)
         const Ball from = BallNow();
         const double lon = LonNow();
         m_aside = {};
-        m_ballFrom = from, m_ballTo = {256, 112, 70}, m_ballBegan = now, m_ballTakes = 62;
+        m_ballFrom = from, m_ballTo = {On(256.0, 270.0), 112, 70}, m_ballBegan = now, m_ballTakes = 62;
         m_tourGo = now, m_touring = true, m_lean = {};
         const double base = lon - Sway();
         double way = std::fmod(There(m_country) - base, 360);
@@ -1122,7 +1141,7 @@ void Show::OpenMaps() {
 void Show::ShutMaps() {
     const double now = static_cast<double>(m_now);
     m_mapsOpen = false, m_mapsShut = now;
-    BallTo({256, 112, 70}, 9, 46);
+    BallTo({On(256.0, 270.0), 112, 70}, 9, 46);
     m_lean = {At(m_lean), 0, now + 9, 62, 1};
     LineTo(m_country, now + 38);
     Wait(now + 55, true);
@@ -1250,31 +1269,32 @@ void Show::Calls() { // (the countries' names on their lines, the pings, the map
     if (age <= 0 || shut >= 11) {
         return;
     }
+    const int m0 = On(56, 8); // (its left edge)
     const auto maps = MapsOf(m_country);
     const Venue &one = *maps[static_cast<size_t>(m_map)], &before = *maps[static_cast<size_t>(std::min<int>(m_mapWas, static_cast<int>(maps.size()) - 1))];
-    const double in = shut < 0 ? age : std::min(14.0, age) * (1 - std::max(0.0, shut - 4) / 7), since = Since(m_mapSlid), q = line(m_country, in, 288, 56);
+    const double in = shut < 0 ? age : std::min(14.0, age) * (1 - std::max(0.0, shut - 4) / 7), since = Since(m_mapSlid), q = line(m_country, in, m0 + 232, m0);
     if (in > 14 && beat < 24) {
         ping(m_country, 2 + beat / 3);
     }
     const int wide = WordsWidth(one.name, 206), slide = Round((1 - Quick(since / 9)) * 224) * m_mapWay, l = (208 - wide) / 2, r = (208 + wide) / 2, typed = q >= 1 ? 208 : Round(l + (r - l) * q);
     const bool blink = Since(m_fired) < 30 && static_cast<int>(Since(m_fired)) / 4 % 2 == 0;
     if (q > 0) {
-        Words(p, 68 + l + slide, 60, one.name, blink ? kHot : kInk, 206, 9999, 68, 68 + typed);
+        Words(p, m0 + 12 + l + slide, 60, one.name, blink ? kHot : kInk, 206, 9999, m0 + 12, m0 + 12 + typed);
         if (since < 9) {
-            Words(p, 68 + (208 - WordsWidth(before.name, 206)) / 2 + slide - 224 * m_mapWay, 60, before.name, kInk, 206, 9999, 68, 68 + typed);
+            Words(p, m0 + 12 + (208 - WordsWidth(before.name, 206)) / 2 + slide - 224 * m_mapWay, 60, before.name, kInk, 206, 9999, m0 + 12, m0 + 12 + typed);
         }
     }
     if (shut < 0 && age > 14 && maps.size() > 1) {
         const double far = 5 * (1 - Quick((age - 14) / 8)), push = since < 7 ? 3 : 0, pulse = beat < 10 ? 1 : 0;
-        p.Triangle(56 + far - (m_mapWay < 0 ? push : 0) - pulse, 66, -1);
-        p.Triangle(288 - far + (m_mapWay > 0 ? push : 0) + pulse, 66, 1);
+        p.Triangle(m0 + far - (m_mapWay < 0 ? push : 0) - pulse, 66, -1);
+        p.Triangle(m0 + 232 - far + (m_mapWay > 0 ? push : 0) + pulse, 66, 1);
     }
-    ShowView(p, 56, 80, 0, Views::kRemadeFrom + one.stage, shut < 0 ? age - 9 : age < 19 ? 0 : shut < 7 ? 10 * (1 - shut / 7) * (1 - shut / 7) : 0, since, since < 9 ? Views::kRemadeFrom + before.stage : -1, m_mapWay);
+    ShowView(p, m0, 80, 0, Views::kRemadeFrom + one.stage, shut < 0 ? age - 9 : age < 19 ? 0 : shut < 7 ? 10 * (1 - shut / 7) * (1 - shut / 7) : 0, since, since < 9 ? Views::kRemadeFrom + before.stage : -1, m_mapWay);
     if (age > 20 && shut < 0) {
-        Tiny(p, 56, 183, one.time, kInk);
+        Tiny(p, m0, 183, one.time, kInk);
         const int many = static_cast<int>(maps.size());
         for (int i = 0; i < many && many > 1; i++) {
-            p.Box(288 - (many - i) * 8 + 1, 184, 288 - (many - i) * 8 + 5, 186, i == m_map ? kHot : kPale);
+            p.Box(m0 + 232 - (many - i) * 8 + 1, 184, m0 + 232 - (many - i) * 8 + 5, 186, i == m_map ? kHot : kPale);
         }
     }
 }
@@ -1483,18 +1503,21 @@ void Show::List(const std::vector<Line> &rows, int at, double t, bool now) {
     const bool roomy = std::any_of(rows.begin(), rows.end(), [](const Line &r) { return WordsWidth(r.label) > 130; }); // (Options: a long name there, so the values further right)
     Rowed o;
     o.t = t, o.moved = Since(m_moved), o.nudged = Since(m_nudged), o.fired = Since(m_fired), o.way = m_way, o.now = now, o.view = true;
-    o.step = rows.size() > 7 ? 19 : 20;
+    o.step = rows.size() > 7 ? On(19, 18) : 20;
     if (roomy) {
         o.middle = 272, o.wide = 350, o.room = 112;
     }
     Rowing(Paper{m_px.data()}, rows, at, o);
 }
 void Show::Picture() {
+    if (const Ball home = Home(); home.x != m_home.x) { // (the page has another shape now: chosen in Options, the globe out of sight)
+        m_home = m_ballFrom = m_ballTo = home;
+    }
     m_px.assign(static_cast<size_t>(kWide) * kHigh, Pack(kPaper));
     const Paper p{m_px.data()};
     Globe();
     if (m_cog > 24) { // (the cog off the button flies out, grows, spins and slows into a steady slow turning)
-        const double k = Ease((m_cog - 26) / 46), go = std::max(0.0, m_cogGo - 2), x = 18 + 430 * k, y = 204 - 76 * k, r = 9 + 63 * k;
+        const double k = Ease((m_cog - 26) / 46), go = std::max(0.0, m_cogGo - 2), x = 18 + On(430, 394) * k, y = 204 - 76 * k, r = 9 + On(63, 41) * k;
         if (m_cog > 60) {
             Halo(p, x, y, r + 2, m_beat, Clamp((m_cog - 60) / 40));
         }
@@ -1516,7 +1539,18 @@ void Show::Picture() {
         List(m_rows, m_at, Since(m_rowsIn), true);
     }
     if (m_page != Page::Main && m_page != Page::Tour && m_at < static_cast<int>(m_rows.size()) && Since(m_rowsIn) > 30) {
-        Tiny(p, 16, 209, m_rows[static_cast<size_t>(m_at)].help, kGrey);
+        const std::string &help = m_rows[static_cast<size_t>(m_at)].help;
+        auto lines = Broken(help, kWide - 28);
+        for (int room = kWide - 36; lines.size() == 2; room -= 8) { // (the two of about a length, no word alone)
+            const auto closer = Broken(help, room);
+            if (closer.size() > 2) {
+                break;
+            }
+            lines = closer;
+        }
+        for (size_t i = 0; i < lines.size(); i++) {
+            Tiny(p, 16, (lines.size() > 1 ? 207 : 209) + static_cast<int>(i) * 8, lines[i], kGrey);
+        }
     }
     // (the name's band strikes: a shock goes down through all that is under it, a line of dots after another, and dies away; the user's idea, 2026-12-28)
     if (const double t = Since(m_born) - 4 * kStep; t >= 0 && t < 40) {
@@ -1544,19 +1578,24 @@ void Sized(const std::vector<uint32_t> &px, uint32_t *pixels, int width, int hei
 }
 } // namespace
 void Show::Draw(uint32_t *pixels, int width, int height) {
-    if (m_fresh || m_px.empty()) { // (drawn once a tick, however often it is asked for)
+    TakeShape();
+    if (m_fresh || m_px.size() != static_cast<size_t>(kWide) * kHigh) { // (drawn once a tick, however often it is asked for)
         m_fresh = false;
         Picture();
         g_last = m_px;
     }
     Sized(m_px, pixels, width, height);
 }
+void TakeShape() {
+    kWide = cps3recomp::FeatureSetting("solo_wide") ? kPageWide : 384;
+}
 void Between(uint32_t *pixels, int width, int height) {
-    if (g_last.empty() || g_ringed) {
+    TakeShape();
+    if (g_last.size() != static_cast<size_t>(kWide) * kHigh || g_ringed) {
         g_last.assign(static_cast<size_t>(kWide) * kHigh, Pack(kPaper));
     }
     if (g_ringed) {
-        Halo(Paper{g_last.data()}, 150, 116, 70, std::max(0.0, cps3recomp::g_solo.beat) * kBeat, 1, kUnderLine);
+        Halo(Paper{g_last.data()}, On(150, 98), 116, 70, std::max(0.0, cps3recomp::g_solo.beat) * kBeat, 1, kUnderLine);
     }
     Sized(g_last, pixels, width, height);
 }
@@ -1564,21 +1603,31 @@ void Between(uint32_t *pixels, int width, int height) {
 // ---- Over a fight: pause and its pages, the match over ----
 namespace {
 void Aside(const Paper &p, const std::string &key, double x0, double y0, double y1, double in, Rgb back, double named);
+const Sprite *Named(const std::string &key);
 }
 int Overlaid::Wide(bool moves, bool values, bool roomy) { // (how far the paper reaches, at the picture's bottom)
     return moves ? 420 : roomy ? 340 : values ? 312 : 200;
 }
 void DrawOverlaid(const Overlaid &o, uint32_t *pixels, int width, int height) {
+    TakeShape();
     static std::vector<uint32_t> px;
     px.assign(static_cast<size_t>(kWide) * kHigh, 0); // (nothing: the fight shows, darker)
     const Paper p{px.data()};
-    const double go = Quick(o.page / 14), wide = o.from + (o.wide - o.from) * go;
+    const double go = Quick(o.page / 14);
+    const bool full = o.full && o.moves.empty(); // (the user, 2026-12-30: "fill up the screen completely", and nothing there moves)
+    const double wide = full ? kWide + 14 : o.from + (o.wide - o.from) * go;
     const auto edge = [&](double y) { return wide + (kHigh - y) * kLean; };
     if (!o.moves.empty()) { // (the fighter behind the paper's edge)
         p.Fill({{edge(0), 0}, {kWide + 40.0, 0}, {kWide + 40.0, kHigh - 1.0}, {edge(kHigh - 1), kHigh - 1.0}}, kSoft);
         const double x0 = 308 + 112 * (1 - go) + (kHigh - 197) * kLean;
         p.Fill({{-1, 0}, {edge(0), 0}, {edge(kHigh - 1), kHigh - 1.0}, {-1, kHigh - 1.0}}, kPaper);
-        Aside(p, o.fighter, x0, 0, 197, Quick(std::min(o.page, o.turned) / 14), kHot, std::min(o.page - 4, o.turned + 8));
+        if (kWide != kPageWide) { // (the moves need the whole of a 4:3 page: only the fighter's name, at the top)
+            if (const Sprite *s = Named(o.fighter)) {
+                const int x = Round(kWide - (s->w + 40) * Quick(std::min(o.page - 4, o.turned + 8) / 12));
+                p.Fill({{x + 13.0, 8}, {kWide + 40.0, 8}, {kWide + 40.0, 34}, {double(x), 34}}, kInk);
+                p.Put(*s, x + 24, 11, kPaper);
+            }
+        } else Aside(p, o.fighter, x0, 0, 197, Quick(std::min(o.page, o.turned) / 14), kHot, std::min(o.page - 4, o.turned + 8));
     } else {
         p.Fill({{edge(0) + 5, 0}, {edge(0) + 11, 0}, {edge(kHigh - 1) + 11, kHigh - 1.0}, {edge(kHigh - 1) + 5, kHigh - 1.0}}, kHot);
         p.Fill({{-1, 0}, {edge(0) + 3, 0}, {edge(kHigh - 1) + 3, kHigh - 1.0}, {-1, kHigh - 1.0}}, kInk);
@@ -1816,6 +1865,9 @@ bool CutOff(const Portrayed &f) {
     return cut > 40;
 }
 int Stand(const Portrayed &f, int face) {
+    if (kWide != kPageWide) { // (4:3: the face in the middle of what the bubbles leave; more of what is behind them is off the page)
+        return std::min(CutOff(f) ? 0 : 60, 88 - (static_cast<int>(f.w) - face));
+    }
     return CutOff(f) ? 0 : std::max(-8, std::min(150 - (static_cast<int>(f.w) - face), 330 - static_cast<int>(f.w)));
 }
 void Foot(const Paper &p, double k, double to) { // (the black bar a portrait stands behind; its right end leans as the banners' left ones, up to `to` at the bottom)
@@ -1825,8 +1877,16 @@ void Foot(const Paper &p, double k, double to) { // (the black bar a portrait st
         p.Fill({{0, y}, {to + 27 * kLean, y}, {to, y + 27}, {0, y + 27}}, kInk);
     }
 }
-void Saying(const Paper &p, const std::string &text) { // (two lines of small print in it)
+void Saying(const Paper &p, const std::string &text, double room) { // (two lines of small print in it; on a 4:3 page up to three, in the room the banner leaves)
     if (text.empty()) {
+        return;
+    }
+    if (kWide != kPageWide) {
+        const auto lines = Broken(text, static_cast<int>(room) - 14);
+        const int step = lines.size() > 2 ? 8 : 10, top = kHigh - 27 + (lines.size() > 2 ? 2 : lines.size() > 1 ? 5 : 10);
+        for (size_t i = 0; i < lines.size(); i++) {
+            Tiny(p, 10, top + static_cast<int>(i) * step, lines[i], kPaper);
+        }
         return;
     }
     const int y = kHigh - 27;
@@ -1852,6 +1912,9 @@ std::string BigName(const std::string &key) {
         std::transform(out.begin(), out.end(), out.begin(), [](unsigned char c) { return static_cast<char>(toupper(c)); });
         return out;
     }();
+}
+const Sprite *Named(const std::string &key) {
+    return Find(kBig, BigName(key));
 }
 template <typename T, size_t N> const T *ByKey(const T (&all)[N], const std::string &key) {
     for (const T &one : all) {
@@ -1960,7 +2023,7 @@ void Opened(const Paper &p, const cps3recomp::SoloSelect::Side &side, double x, 
     }
 }
 void SuperArt(const Paper &p, const std::string &key, int art, double t, double since, double done, double beat) { // (three discs lying on each other, the one chosen on top)
-    constexpr double cx = 396, cy = 104;
+    const double cx = On(396, 280), cy = 104;
     if (t < 20) {
         Arc(p, cx, cy, 98, 27, 0, t * 26, kHot);
         Arc(p, cx, cy, 98, 27, std::max(0.0, t * 26 - 50), t * 26, kInk, 2);
@@ -2034,8 +2097,8 @@ struct Sheet {
     int kind = -1, frame = -1000, at = -1000, way = 1;
     static constexpr int kTakes = 24;
     void Come(int now, int page) { // (page: which kind it is)
-        if (frame - now > 60 || now - frame > 90) { // (from nowhere: another run, or a fight between)
-            last.clear();
+        if (frame - now > 60 || now - frame > 90 || last.size() != static_cast<size_t>(kWide) * kHigh) { // (from nowhere: another run, or a fight between)
+            last.clear(), from.clear();
         }
         if (page != kind || last.empty()) {
             from = last, at = now, way = page < kind ? -1 : 1;
@@ -2106,7 +2169,7 @@ struct Bubbles {
     };
     std::array<One, kSoloRows * kSoloColumns> all{};
     int frame = 0;
-    static double X(int i) { return 328 + i % kSoloColumns * 42 + i / kSoloColumns * 11; }
+    static double X(int i) { return On(328, 208) + i % kSoloColumns * On(42, 40) + i / kSoloColumns * On(11, 6); }
     static double Y(int i) { return 164 - i / kSoloColumns * 28; }
     void Step(int now, int at, bool still, bool open) { // (open: the one it is at is open, twice as large: the others step aside for it)
         const int steps = std::clamp(now - frame, 0, 4);
@@ -2133,6 +2196,7 @@ struct Bubbles {
     }
 } g_bubbles;
 bool SelectScreen(const cps3recomp::SoloSelect &given, uint32_t *pixels, int width, int height) {
+    TakeShape();
     cps3recomp::SoloSelect view = given;
     for (int i = 0; i < 2 && view.versus; i++) {
         if (const char *key = Checked(view.side[i].since - 40, i)) {
@@ -2150,7 +2214,7 @@ bool SelectScreen(const cps3recomp::SoloSelect &given, uint32_t *pixels, int wid
     }
     if (view.versus) { // (each comes from their own side, the other's on orange as on the page before; they meet on a slanted line, and the VS is struck there)
         const double v = view.side[0].since, meet = Quick(v / 14), hit = v - 12;
-        const auto edge = [](double y) { return 313 - y * kLean; };
+        const auto edge = [](double y) { return On(313, 249) - y * kLean; };
         for (int i = 0; i < 2; i++) {
             const auto &side = view.side[i];
             const int off = Round((1 - meet) * 330) * (i ? 1 : -1);
@@ -2160,7 +2224,7 @@ bool SelectScreen(const cps3recomp::SoloSelect &given, uint32_t *pixels, int wid
                 p.Fill({{-1.0, 0}, {std::max(-1.0, edge(0) + off), 0}, {std::max(-1.0, edge(kHigh - 1) + off), kHigh - 1.0}, {-1.0, kHigh - 1.0}}, kSoft);
             }
             if (const Portrayed *f = PortraitOf(side.key)) {
-                const int side0 = std::min(-2, 118 - (f->w - FaceOf(side.key).x)), x = (i ? kWide - f->w - side0 : side0) + off; // (their face clear of the VS, their cut side out of the picture)
+                const int side0 = std::min(-2, On(118, 78) - (f->w - FaceOf(side.key).x)), x = (i ? kWide - f->w - side0 : side0) + off; // (their face clear of the VS, their cut side out of the picture)
                 for (int y = 0; y < std::min<int>(f->h, kHigh); y++) {
                     for (int u = 0; u < f->w; u++) {
                         const int at = x + (i ? f->w - 1 - u : u);
@@ -2205,7 +2269,7 @@ bool SelectScreen(const cps3recomp::SoloSelect &given, uint32_t *pixels, int wid
         const double picked = view.picked, art = picked - 30, since = side.since;
         const bool first = since + 8 > t, here = side.state >= 2, sparring = g_solo.sparringOn && g_solo.sparringOn(); // (first: the one it begins on)
         const double beat = g_solo.beat >= 0 ? g_solo.beat * kBeat : age; // (the music's)
-        Halo(p, 150, 116, 70, beat, Clamp(view.turn || g_ringed ? 1 : t / 40), kUnderLine);
+        Halo(p, On(150, 98), 116, 70, beat, Clamp(view.turn || g_ringed ? 1 : t / 40), kUnderLine);
         std::string words;
         double foot = 0;
         if (here && t > 8) {
@@ -2295,7 +2359,7 @@ bool SelectScreen(const cps3recomp::SoloSelect &given, uint32_t *pixels, int wid
         const double band = picked < 30 ? ((rolled < 1 ? Find(kBig, before.big)->w * (1 - rolled) + Find(kBig, asked)->w * rolled : Find(kBig, asked)->w) + 44) * Quick((back - 5) / 16) * (1 - leaves) : (Find(kBig, "SUPER ART")->w + 44) * Quick((art - 5) / 16);
         Foot(p, foot, std::min(!strcmp(asked, "COLOR") ? 330 + 70 * rolled : 400 - 70 * rolled, kWide - band - 8));
         if (foot >= 1 || t > 30) {
-            Saying(p, words);
+            Saying(p, words, kWide - Find(kBig, picked < 30 ? asked : "SUPER ART")->w - 44 - 8);
         }
         if (picked < 30) {
             if (rolled < 1 && picked < 0) {
@@ -2322,6 +2386,7 @@ int StageOf(const std::string &key) { // (whose place is where: GAME.md, "The st
 }
 // The next opponent: the two of them large, each in a leaning panel, their place at the left (the user's pick of the mockups, 2026-12-28)
 bool RivalsScreen(const cps3recomp::SoloRivals &given, uint32_t *pixels, int width, int height) {
+    TakeShape();
     cps3recomp::SoloRivals view = given;
     for (int i = 0; i < 2 && !view.one; i++) {
         if (const char *key = Checked(view.page - 64, i)) {
@@ -2350,13 +2415,13 @@ bool RivalsScreen(const cps3recomp::SoloRivals &given, uint32_t *pixels, int wid
             continue;
         }
         const bool on = view.at == i, blink = on && view.picked >= 0 && view.picked < 30 && view.picked / 4 % 2 == 0;
-        const double go = Quick(std::min(since, t - 44) / 9), pull = (on ? go : since < 9 && since < t - 44 ? 1 - go : 0) * 26, x0 = (view.one ? 200 : 262) - pull + (1 - u) * 300;
+        const double go = Quick(std::min(since, t - 44) / 9), pull = (on ? go : since < 9 && since < t - 44 ? 1 - go : 0) * 26, x0 = (view.one ? On(200, 130) : On(262, 214)) - pull + (1 - u) * 300;
         const Rgb back = blink ? kPaper : on && lit ? kHot : kSoft;
         p.Fill({{x0 + k, y0}, {kWide + 40.0, y0}, {kWide + 40.0, y1 - 1}, {x0, y1 - 1}}, back);
         if (const Portrayed *f = PortraitOf(view.key[i])) {
             const auto &colours = blink ? f->grey : f->own;
             const FaceAt face = FaceOf(view.key[i]);
-            const int left = Round((view.one ? kWide - f->w + 30 : 416 - face.x) - pull / 2 + (1 - u) * 300);
+            const int left = Round((view.one ? kWide - f->w + 30 : On(416, 306) - face.x) - pull / 2 + (1 - u) * 300);
             const int down = view.one ? 0 : face.chin - 70; // (the chin just over the name: so much of the art's top is above the panel)
             for (int v = 0; v + down < f->h && y0 + v < y1; v++) {
                 const double edge = x0 + k * (1 - v / (y1 - y0));
@@ -2401,6 +2466,7 @@ bool RivalsScreen(const cps3recomp::SoloRivals &given, uint32_t *pixels, int wid
 }
 // After a fight: whoever won, large, and what they say; of the player's own, how the game judged it
 bool WinnerScreen(const cps3recomp::SoloWinner &view, uint32_t *pixels, int width, int height) {
+    TakeShape();
     static std::vector<uint32_t> px;
     px.assign(static_cast<size_t>(kWide) * kHigh, Pack(kPaper));
     const Paper p{px.data()};
@@ -2410,11 +2476,11 @@ bool WinnerScreen(const cps3recomp::SoloWinner &view, uint32_t *pixels, int widt
     }
     g_sheet.Come(view.frame, 4);
     constexpr double kFoot = 184;
-    Halo(p, 118, 104, 64, view.page * 1.0, Clamp((t - 20) / 30));
+    Halo(p, On(118, 86), 104, 64, view.page * 1.0, Clamp((t - 20) / 30));
     if (view.grade < 0) { // (nothing is judged: the one who lost, faded, looking on)
         if (const Portrayed *f = PortraitOf(view.loser)) {
             const double k = Quick((t - 12) / 20);
-            const double at = 130 - (f->w - FaceOf(view.loser).x);
+            const double at = On(130, 88) - (f->w - FaceOf(view.loser).x);
             const int left = Round((CutOff(*f) ? std::min(at, 0.0) : at) - (1 - k) * 330);
             for (int v = 0; v < f->h; v++) {
                 for (int u = 0; u < f->w && k > 0; u++) {
@@ -2426,7 +2492,7 @@ bool WinnerScreen(const cps3recomp::SoloWinner &view, uint32_t *pixels, int widt
             }
         }
     }
-    Aside(p, view.key, 232, 0, kFoot, Quick((t - 6) / 20), kHot, t - 30);
+    Aside(p, view.key, On(232, 190), 0, kFoot, Quick((t - 6) / 20), kHot, t - 30);
     const double band = Quick((t - 14) / 16);
     if (const Sprite *s = Find(kBig, "WINNER"); s && band > 0) {
         const double to = (s->w + 44) * band;
@@ -2443,19 +2509,19 @@ bool WinnerScreen(const cps3recomp::SoloWinner &view, uint32_t *pixels, int widt
             const int y = 52 + i * 20, dx = Round((k - 1) * 220), full = std::clamp((view.marks[i] + 15) / 30, 0, 10), now = std::min(full, static_cast<int>((t - 40 - i * 4) / 2));
             Words(p, 16 + dx, y, kMarks[i], kInk);
             for (int b = 0; b < 10; b++) {
-                p.Box(112 + b * 8 + dx, y + 1, 117 + b * 8 + dx, y + 10, b < now ? kHot : kPale);
+                p.Box(On(112, 104) + b * On(8, 5) + dx, y + 1, On(117, 106) + b * On(8, 5) + dx, y + 10, b < now ? kHot : kPale);
             }
         }
         if (const double k = Quick((t - 44) / 14); k > 0) {
             const int dx = Round((k - 1) * 220);
             Words(p, 16 + dx, 140, "SCORE", kInk);
-            Words(p, 112 + dx, 140, std::to_string(view.score), kInk);
+            Words(p, On(112, 104) + dx, 140, std::to_string(view.score), kInk);
         }
         // (the grade: struck, as the versus' VS)
         static constexpr const char *kGrades = "GFEDCBAS";
         const int letter = std::min(view.grade / 3, 7), plus = letter == 7 ? 0 : view.grade % 3;
         if (const Sprite *s = Find(kBig, std::string("GRADE ") + kGrades[letter]); s && t >= 72) {
-            const double hit = t - 72, grow = 5 * (1 - Quick(hit / 8)), y0 = 66 - grow, y1 = 132 + grow, half = s->w / 2.0 + 13 + plus * 5 + grow, lean = (y1 - y0) * kLean / 2, cx = 246;
+            const double hit = t - 72, grow = 5 * (1 - Quick(hit / 8)), y0 = 66 - grow, y1 = 132 + grow, half = s->w / 2.0 + 13 + plus * 5 + grow, lean = (y1 - y0) * kLean / 2, cx = On(246, 212);
             p.Fill({{cx - half + lean, y0}, {cx + half + lean, y0}, {cx + half - lean, y1}, {cx - half - lean, y1}}, hit < 4 ? kPaper : kInk);
             const int x = Round(cx) - s->w / 2 - plus * 5;
             p.Put(*s, x, 99 - s->h / 2, hit < 4 ? kInk : kPaper);
@@ -2464,16 +2530,21 @@ bool WinnerScreen(const cps3recomp::SoloWinner &view, uint32_t *pixels, int widt
                 p.Box(px0, 84, px0 + 8, 86, kHot);
                 p.Box(px0 + 3, 81, px0 + 5, 89, kHot);
             }
-            Tiny(p, 226, 56, "YOUR GRADE", kInk);
+            Tiny(p, On(226, 192), 56, "YOUR GRADE", kInk);
         }
     }
     const double up = kHigh - (kHigh - kFoot) * Quick((t - 4) / 12);
     p.Box(0, up, kWide, kHigh, kInk);
     int typed = static_cast<int>((t - 34) * 1.5); // (said letter by letter)
-    for (int i = 0; i < 2; i++) {
-        const std::string &line = view.words[i];
+    std::vector<std::string> said(std::begin(view.words), std::end(view.words));
+    if (kWide != kPageWide) { // (4:3: broken anew, on up to three lines)
+        said = Broken(said[0] + (said[1].empty() ? "" : " " + said[1]), kWide - 24, [](const std::string &text) { return WordsWide(text, 1); });
+    }
+    const int step = said.size() > 2 ? 13 : 16, top = static_cast<int>(kFoot) + (said.size() > 2 ? 1 : 7), left = On(16, 12);
+    for (int i = 0; i < static_cast<int>(said.size()); i++) {
+        const std::string &line = said[static_cast<size_t>(i)];
         if (typed > 0) {
-            Words(p, 16, static_cast<int>(kFoot) + 7 + i * 16, line.substr(0, static_cast<size_t>(typed)), kPaper);
+            Words(p, left, top + i * step, line.substr(0, static_cast<size_t>(typed)), kPaper, On(999, WordsWide(line, 2) > kWide - 24 ? 0 : 999));
         }
         typed -= static_cast<int>(line.size());
     }

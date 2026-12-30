@@ -653,13 +653,13 @@ void FrameMade(Frame &f, int margin, const uint8_t *textures) {
         MakeGill(f);
         return;
     }
-    if (margin <= 0 || f.tilePriority.size() != f.tiles.size() || f.tileFrom.size() != f.tiles.size()) {
+    if (margin < 0 || f.tilePriority.size() != f.tiles.size() || f.tileFrom.size() != f.tiles.size()) {
         return;
     }
     if (static const bool told = getenv("SOLO_TIMES") != nullptr; told) {
         fprintf(stderr, "made %d: state %d step %d, seen %d, tiles %d, cursor %d %s\n", g_frames, g_state, g_step, g_frames - g_seen, static_cast<int>(f.tiles.size()), g_view.side[0].since, g_view.side[0].key);
     }
-    if (g_state != 0) {
+    if (g_state != 0 && margin) {
         WidenDark(f, textures);
     }
     if (!FeatureOn("wide_hud")) {
@@ -712,6 +712,9 @@ void FrameMade(Frame &f, int margin, const uint8_t *textures) {
                 f.tiles[i].ex = f.tiles[i].sx = 0;
             }
         }
+    }
+    if (!margin) { // (a 4:3 picture, OG: ours are there too, and nothing of the game's own needs to be made wider)
+        return;
     }
     const int width = f.width, left = margin, right = width - margin;
     // Each row's ends, and the faces' leftmost

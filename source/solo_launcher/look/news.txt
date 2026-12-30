@@ -1,8 +1,9 @@
-0.5.4
+0.5.5
+It's all 4:3 now, menus and fights, like the arcade screen. For widescreen, choose Enhanced at the top of Options
 Character select has the original's own rings: blue for you, green for the other side
 Pick your fighter's color: choose a fighter, then scroll through all their original colors right in the bubble
 The widescreen camera, fixed: backgrounds stay put near the edges, and super moves keep the stage in place
-An Advanced menu (in Options): 46 settings, and presets for Solo Edition and Arcade. 4:3, scanlines, colors, color-blind help, darker stages, slower practice, rewind and more
+An Advanced menu (in Options): 46 settings. 4:3, scanlines, colors, color-blind help, darker stages, slower practice, rewind and more
 Every controller you plug in now works in fights
 Choose your own keys for up, down, left and right: Options, then Directions
 A complete UI overhaul, with a fresh new launcher hitting the web, straight out of 1998

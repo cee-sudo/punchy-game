@@ -27,10 +27,9 @@ namespace {
     int16_t Word(uint32_t address) {
         return static_cast<int16_t>(Ram16(address));
     }
-    // solo: 4:3 fights (Advanced, SCREEN SHAPE): from the black after versus to the black before the winner's screen; our own screens stay wide
+    // solo: everything 4:3, unless the player wants it wide (OG and ENHANCED; Advanced, SCREEN SHAPE)
     bool Boxed() {
-        const uint8_t state = Ram8(sfiii3::kMatchState);
-        return FeatureSetting("solo_shape") == 1 && state != 0 && !(state >= 9 && Ram8(sfiii3::kMatchState + 2) != 0);
+        return FeatureSetting("solo_wide") == 0;
     }
     void SetWord(uint32_t address, int16_t value) {
         SetRam16(address, static_cast<uint16_t>(value));

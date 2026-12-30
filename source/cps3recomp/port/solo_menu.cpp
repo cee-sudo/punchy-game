@@ -218,7 +218,7 @@ const char *TitleOf(SoloMenu::Page page) { // (solo_ui_data.inc's kTitles)
 constexpr size_t kMostOnPage = 12;
 using Names = std::array<const char *, kMostOnPage>;
 constexpr Names kPages[] = {
-    {"solo_shape", "display_shape", "solo_lines", "display_scaling", "side_art", "display_bezel", "side_art_blur", "solo_dim", "solo_fps"},
+    {"solo_wide", "display_shape", "solo_lines", "display_scaling", "side_art", "display_bezel", "side_art_blur", "solo_dim", "solo_fps"},
     {"solo_tint", "solo_bright", "solo_contrast", "solo_vivid", "solo_warm", "solo_blind"},
     {"solo_bars", "solo_shown", "input_display", "damage_readout", "hit_boxes", "stun_readout", "parry_readout", "frame_meter"},
     {"fight_music", "solo_song", "solo_effects", "solo_menu_sounds", "solo_mono", "solo_away"},
@@ -230,11 +230,11 @@ struct Preset {
     const char *name, *help;
     std::initializer_list<std::pair<const char *, int>> sets;
 };
-// Only these two (the user, 2026-12-30): SOLO EDITION is where the game is going, and grows with it; ARCADE is the original as closely as our settings
-// can (its board's settings, music and place of the life bars are what 0 means already). Neither changes a fight
+// Only these two, first thing in Options (the user, 2026-12-30: "everything run 4:3 by default", "like the presets OG and ENHANCED"): OG is the game as nobody has touched it (every setting 0: 4:3, the board's
+// settings, music and place of the life bars; scanlines are the player's to add), ENHANCED is where the game is going, and grows with it. Neither changes a fight
 const Preset kPresets[] = {
-    {"SOLO EDITION", "How this game is meant to be played. Puts every setting below back.", {}},
-    {"ARCADE", "As close to the original arcade game as it gets: 4:3 with scanlines.", {{"solo_shape", 1}, {"solo_lines", 1}}},
+    {"OG", "The original, as close as it gets. 4:3, like the arcade screen.", {}},
+    {"ENHANCED", "Everything fills a wide screen. Fights play the same.", {{"solo_wide", 1}}},
 };
 template <typename F> void EachSetting(F what) {
     for (const Names &page : kPages) {
@@ -431,6 +431,19 @@ std::vector<SoloMenu::Row> SoloMenu::Rows(Page page) const {
         stage();
         break;
     case Page::Options: {
+        const Mix mix = MixNow();
+        const int at = PresetOf(mix), count = static_cast<int>(std::size(kPresets));
+        Row r;
+        r.label = "PRESET", r.value = at < count ? kPresets[at].name : "YOUR OWN", r.help = at < count ? kPresets[at].help : "Your own mix from Advanced. It is kept when you try a preset.";
+        r.change = [at, count, mix](int by) {
+            if (at == count) {
+                KeepOwn(mix);
+            }
+            const Mix own = OwnMix();
+            const int many = count + (own.empty() ? 0 : 1), next = ((at == count && own.empty() ? 0 : at) + by + many) % many;
+            SetMix(next < count ? PresetMix(next) : own);
+        };
+        rows.push_back(r);
         volume("VOLUME", "How loud the whole game is.", FeatureSetting("solo_volume"), [](int down) { SetFeatureValue("solo_volume", down); });
         volume("MUSIC VOLUME", "How loud the music is, in the menus and in fights.", cps3recomp::MusicDown(), cps3recomp::SetMusicDown);
         pick("GAMEPLAY SOUND MODE", FeatureSetting("solo_stage_audio") == 1 ? "No music in World Tour: only the sounds of the place itself." : "The original music. In World Tour you also hear the place's big sounds, like the trains.",
@@ -443,19 +456,6 @@ std::vector<SoloMenu::Row> SoloMenu::Rows(Page page) const {
         break;
     }
     case Page::Advanced: {
-        const Mix mix = MixNow();
-        const int at = PresetOf(mix), count = static_cast<int>(std::size(kPresets));
-        Row r;
-        r.label = "PRESET", r.value = at < count ? kPresets[at].name : "YOUR OWN", r.help = at < count ? kPresets[at].help : "Your own mix of the settings below. It is kept when you try a preset.";
-        r.change = [at, count, mix](int by) {
-            if (at == count) {
-                KeepOwn(mix);
-            }
-            const Mix own = OwnMix();
-            const int many = count + (own.empty() ? 0 : 1), next = ((at == count && own.empty() ? 0 : at) + by + many) % many;
-            SetMix(next < count ? PresetMix(next) : own);
-        };
-        rows.push_back(r);
         go("PICTURE", "Screen shape, scanlines, what is beside the picture, a darker stage.", Page::Picture);
         go("COLOR", "Brightness, contrast, black and white, help for color-blind players.", Page::Colour);
         go("FIGHT SCREEN", "Life bars, and what else is shown during a fight.", Page::FightScreen);
@@ -463,21 +463,21 @@ std::vector<SoloMenu::Row> SoloMenu::Rows(Page page) const {
         go("PRACTICE TOOLS", "Slower speed, going back in time, a partner that parries.", Page::Tools);
         go("ARCADE MACHINE", "Difficulty, damage, rounds and clock. These change the fight.", Page::Machine);
         go("JUST FOR FUN", "Faster fights, one hit wins, a tougher opponent. These change the fight.", Page::Fun);
-        for (size_t i = 1; i < rows.size(); i++) { // (which pages have something set)
-            const auto &names = kPages[i - 1];
+        for (size_t i = 0; i < rows.size(); i++) { // (which pages have something set)
+            const auto &names = kPages[i];
             rows[i].value = std::any_of(names.begin(), names.end(), [](const char *n) { return n && FeatureSetting(n); }) ? "CHANGED" : "";
         }
         break;
     }
     case Page::Picture: {
         Row r;
-        const bool narrow = FeatureSetting("solo_shape") == 1, fills = FeatureSetting("display_shape") == 2;
-        const int at = fills ? 2 : narrow ? 1 : 0;
-        r.label = "SCREEN SHAPE", r.value = std::array{"WIDE", "4:3", "STRETCHED"}[static_cast<size_t>(at)];
-        r.help = std::array{"Fights fill a wide screen.", "Fights are 4:3, like the arcade screen. The menus stay wide.", "Pulled to every edge of your screen, whatever its shape."}[static_cast<size_t>(at)];
+        const bool wide = FeatureSetting("solo_wide") == 1, fills = FeatureSetting("display_shape") == 2;
+        const int at = fills ? 2 : wide ? 1 : 0;
+        r.label = "SCREEN SHAPE", r.value = std::array{"4:3", "WIDE", "STRETCHED"}[static_cast<size_t>(at)];
+        r.help = std::array{"4:3, like the arcade screen.", "Everything fills a wide screen.", "Pulled to every edge of your screen, whatever its shape."}[static_cast<size_t>(at)];
         r.change = [at](int by) {
             const int next = (at + by + 3) % 3;
-            SetFeatureValue("solo_shape", next == 1), SetFeatureValue("display_shape", next == 2 ? 2 : 0);
+            SetFeatureValue("solo_wide", next >= 1), SetFeatureValue("display_shape", next == 2 ? 2 : 0);
         };
         rows.push_back(r);
         pick("SCANLINES", "Thin dark lines across the picture, like an old arcade screen.", "solo_lines", {{"OFF", 0}, {"LIGHT", 2}, {"NORMAL", 1}, {"STRONG", 3}});
@@ -661,6 +661,9 @@ bool SoloMenu::Still() { // (something is on its way: nothing is pressed faster 
         roomy |= row.label.size() > 16 && !row.value.empty();
     }
     o.wide = page == Page::Again ? 252 : ui::Overlaid::Wide(page == Page::Moves, values, roomy); // (the winner's face stays seen)
+    if (m_stack.front().page == Page::Pause) { // (nothing moves there, so nothing is waited for: the user, 2026-12-30, "no animation in the pause menus")
+        return false;
+    }
     return m_ticks < o.pageAt + 14 || m_ticks < o.movedAt + 6 || m_ticks < o.nudgedAt + 6 || m_ticks < o.turnedAt + 14;
 }
 void SoloMenu::Go(Page page) {
@@ -955,7 +958,11 @@ void SoloMenu::Draw(uint32_t *pixels, int width, int height) const {
     const auto since = [&](uint64_t t) { return over.shown == 0 ? 0.0 : t == 0 ? 99.0 : static_cast<double>(m_ticks - t); };
     ui::Overlaid o;
     o.title = TitleOf(place.page), o.at = place.row, o.way = over.way, o.from = over.from, o.wide = over.wide;
+    o.full = m_stack.front().page == Page::Pause;
     o.shown = since(over.shown), o.page = since(over.pageAt), o.moved = since(over.movedAt), o.nudged = since(over.nudgedAt), o.turned = since(over.turnedAt);
+    if (o.full) {
+        o.shown = o.page = o.moved = o.nudged = o.turned = 99;
+    }
     if (place.page == Page::Moves) {
         const SoloCharacter &who = kSoloCharacters[m_moves];
         int y = 47;

@@ -164,6 +164,8 @@ class Launcher {
     Picture logo, sign;
     Globe globe;
     readonly Picture half = new Picture(134, 93); // (the globe's corner)
+    // (Windows' own, Old.cs: the download's moving picture, with Explorer's "e" where its globe was. The planet in the window's corner stays ours: the user, 2026-12-30)
+    readonly List<Picture> papers = Old.Download();
     double spin = 30;
 
     [STAThread]
@@ -501,6 +503,7 @@ class Launcher {
         on.Within();
         on.Window(x, y, x + wide - 1, y + high - 1);
         on.Bar(x + 6, y + 6, x + wide - 7, whole ? "Putting it in place" : percent + "% of version " + Newer + " done", Ink, Hot);
+        if (papers == null) {
         for (int i = 0; i < little.Dots.Length; i++) little.Dots[i] = -1;
         globe.Draw(little, 18, 18, 18, spin * 8, 0x9A978F, 0xAFADA8, Ink);
         on.Stamp(little, x + 34, y + 52, 2);
@@ -512,6 +515,10 @@ class Launcher {
             double k = (t / 1.5 + i / 3.0) % 1;
             if (t / 1.5 + i / 3.0 < 1 && i > 0 && !still) continue; // (one after another at first)
             Sign(sheet, (int)Math.Round((x + 100 + k * 266) / 2) * 2, (int)Math.Round((y + 76 - 34 * Math.Sin(k * Math.PI)) / 2) * 2);
+        }
+        } else {
+            double s = still ? 1.2 : Gone("fetch", fetching);
+            on.Stamp(papers[whole ? papers.Count - 1 : (int)(s * 10) % papers.Count], x + (wide - papers[0].W) / 2, y + 56, 1);
         }
         double all = update == null ? 0 : update.Large;
         on.Text(x + 30, y + 134, whole ? "The launcher opens again in a moment." : all < 0.1 ? "Getting version " + Newer + "..."

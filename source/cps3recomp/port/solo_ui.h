@@ -12,7 +12,12 @@
 
 namespace port::ui {
 
-constexpr int kWide = 512, kHigh = 224; // (the game's own dots in the widescreen picture; one is 1.286 times taller than wide)
+constexpr int kHigh = 224;
+// (the page's width in the game's own dots, one 1.286 times taller than wide: 512 on a wide page (ENHANCED), 384 on a 4:3 one (OG: "the entirety of the UI", the user, 2026-12-30). TakeShape sets it)
+inline int kWide = 512;
+void TakeShape();                                                        // (as the player's setting says; asked before anything is drawn)
+constexpr int kPageWide = 512;
+template <typename T> T On(T wide, T narrow) { return kWide == kPageWide ? wide : narrow; } // (where something stands, on each of them)
 
 struct Rgb {
     int r, g, b;
@@ -55,6 +60,7 @@ struct Overlaid {
     std::vector<Move> moves;
     std::function<void(uint32_t *px, int x, int y, const std::string &input)> input; // (draws how a move is done, on the picture of kWide x kHigh)
     int at = 0, way = 0, wide = 200;
+    bool full = false; // (the paper over the whole picture: pause and its pages; the match over leaves the winner's face)
     double from = -200; // (how wide the page before was)
     double shown = 99, page = 99, moved = 99, nudged = 99, turned = 99; // (turned: another fighter's moves)
     static int Wide(bool moves, bool values, bool roomy);
@@ -131,6 +137,9 @@ private:
     }
     // (the pictures' parts)
     void Picture();
+    static Ball Home() { // (the globe's place on the main menu)
+        return {On(470.0, 352.0), 200, 92};
+    }
     void Globe();
     void Calls();
     void Chrome();
@@ -167,7 +176,7 @@ private:
     std::string m_title, m_oldTitle;
 
     // the globe
-    Ball m_home{470, 200, 92}, m_ballFrom{470, 200, 92}, m_ballTo{470, 200, 92};
+    Ball m_home = Home(), m_ballFrom = m_home, m_ballTo = m_home;
     double m_ballBegan = -99, m_ballTakes = 1;
     double m_lon = 48, m_lonAt = 0;    // (free on the main menu: where it was when, turning on from there)
     Move m_turn;                       // (World Tour's)

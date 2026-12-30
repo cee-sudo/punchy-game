@@ -331,7 +331,7 @@ void RegisterSolo(Game &game) {
     add("solo_away", "When you switch away", "What the game does behind another window.", {"Goes on", "Silent", "Pauses"});
     add("solo_speed", "Practice speed", "How fast practice goes.", {"100%", "90%", "80%", "70%", "60%", "50%", "25%"});
     add("solo_tempo", "Fight speed", "How fast fights go.", {"Normal", "(not used)", "(not used)", "A little faster", "Fast", "Very fast"});
-    game.features.push_back({"solo_shape", "Display", "Fights' shape", "Fights as wide as the screen, or 4:3 as on the arcade's.", 0, {"Wide", "4:3"}});
+    game.features.push_back({"solo_wide", "Display", "Fights' shape", "Fights 4:3 as on the arcade's, or as wide as the screen.", 0, {"4:3", "Wide"}});
     game.features.push_back({"solo_last_song", "Sound", "Last menu song", "The main menu's song last time, so that it is another.", 0,
                              {"None", "New York", "Dudley", "Elena", "Makoto", "Ibuki"}});
     std::vector<const char *> stages;

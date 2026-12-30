@@ -1850,7 +1850,8 @@ namespace {
 } // namespace
 
 int Port::MenuAcross() const {
-    return menu.solo.IsOpen() || (g_solo.between && FastForward()) ? std::max(ShownWidth(), ui::kWide) : ShownWidth();
+    ui::TakeShape(); // (solo: 512 or 384 across, menus and fights alike)
+    return menu.solo.IsOpen() || (g_solo.between && FastForward()) ? ui::kWide : ShownWidth();
 }
 
 bool Port::WindowedOverlay(std::vector<uint32_t> &overlay, Zoomed &zoomed) const {
