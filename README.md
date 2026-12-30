@@ -2,7 +2,7 @@
 
 <picture><source media="(prefers-color-scheme: light)" srcset="pictures/logo-light.png"><img src="pictures/logo.png" width="620" alt="Third Strike: Solo Edition"></picture>
 
-### The arcade original, untouched. Everything else is up to you.
+### Third Strike, but single-player
 
 `Single-player` &nbsp; `Free` &nbsp; `Windows 10 and 11` &nbsp; `Controller ready`
 
@@ -16,49 +16,38 @@ Version 0.5.4<br>
 
 <br>
 
-### Arcade mode is the arcade game
+This is Third Strike with a new front end and some extra stuff to do on your own.
 
-Same opponents, same difficulty, same pace. Every move, every hit and all the timing are the original's. It's only presented in a different way: new menus, a new character select and a widescreen picture. Want it like the cabinet? You can have 4:3 with scanlines instead, in Options.
+Arcade mode is still the arcade game. I haven't touched the opponents, the difficulty, the damage or the timing. It has new menus and it's in widescreen, but you can switch to 4:3 with scanlines in Options.
 
-### And if you want more
+Other things in it:
 
-| | |
-|---|---|
-| **Sparring** | Full matches against new opponents, built from Fightcade replays of real players, from beginner to top rank. Still being worked on, and never in arcade mode. |
-| **Practice** | See hit boxes, how fast each move is, and whether your parry was early or late. Slow it down, rewind, try again. |
-| **World Tour** | A journey around the world, inspired by the one in *Street Fighter Alpha 3*, with stages rebuilt in 3D. In progress: one stop so far, New York. |
-| **Settings** | Picture, colors, sound, color-blind help, what's shown in a fight, and more. Anything that changes how a fight plays is off until you turn it on. |
+- Sparring, against bots I'm building from Fightcade replays
+- A practice mode with hit boxes, move timings, slow motion and rewind
+- A World Tour mode inspired by the one in Alpha 3. One stop is done so far, New York, in 3D
+- A lot of settings. The ones that change how a fight plays start turned off
 
-### Good to know
+It's not a replacement for playing online. It's just another way to engage with the game.
 
-- **Is it an easier version?** No. The fights are the same, and arcade mode is as hard as it always was.
-- **Does it replace playing online?** No. It's just another way to engage with the game.
-- **Is it made with AI?** The code is written with Claude, an AI, and directed by one person. It stands on years of work by this community, all of it [credited below](#credits).
+### The bots
 
-### How it's made
+They're only in Sparring and World Tour, never in arcade mode. So far I've recorded about 100 players from Fightcade replays, D rank up to S, and each bot level is based on players at that level. Most of them are D, C and B, so I still need a lot more high rank matches.
 
-**The fights are checked, not promised.** Every time the game's code changes, the same matches are played in Solo Edition and in the unchanged arcade game (both running in SF3comp), 5,000 frames each, and both fighters are compared frame by frame. If anything differs, it doesn't go out. That's how new menus and widescreen can go in without changing how it plays.
-
-**The opponents come from replays.** So far that's recorded matches of about 100 Fightcade players, ranked D to S. Their habits are counted: how often they jump, throw, parry and block, how far apart they stand, how they move the stick. Each bot level is built from players of that level, then counted by the same tool and compared with them. Most of the recordings are from lower and middle ranks today. More high-ranked replays are the next step.
-
-**They don't replace playing people.** They're there for when you want to play alone. Computer opponents usually teach you habits that only work on computer opponents. These are meant to act enough like people that you pick up fewer of those.
+They're for when you feel like playing alone. Playing the CPU a lot gives you habits that only work on the CPU, and I'm hoping these do less of that. They're still pretty rough.
 
 <details>
-<summary><b>How the data is kept clean</b></summary>
+<summary>How I handle the replays</summary>
 <br>
 
-- Only real matches between two people count. Test recordings are left out.
-- The replays are picked by hand and played back in Fightcade's own replay viewer. Nothing is scraped from its site.
-- Original recordings are never edited. Every number is worked out again from them, so a fixed mistake is fixed everywhere.
-- Recordings with missing frames count for less, or not at all. So do players whose rank clearly doesn't fit how they play.
-- A player's games in a set count as one sample, not many, so a long set doesn't tip the numbers. The same person in two different sets isn't always recognized.
-- Small samples aren't trusted. Early findings from 10 players changed at 20, so we wait for at least 15 per rank. A and S rank aren't there yet.
-- Wrong guesses are written down as wrong, not quietly dropped.
-- No names are kept in the results or in the game, and the recordings aren't shared.
+I pick the replays and play them back in Fightcade's own viewer while a script records what both players do. Nothing gets scraped from the site. I don't keep names, and the recordings stay on my PC.
+
+Test recordings don't count. Neither do ones with too many missing frames, or where someone's rank obviously doesn't match how they play. I also don't trust a number until there are at least 15 players behind it, and A and S rank aren't there yet.
 
 </details>
 
-**Every update is played by a person first.** The checks catch what can be measured. Whether it feels right can't be.
+### How it's made
+
+I decide what goes in and Claude (an AI) writes the code. When the game's code changes, the same matches get run in this version and in the unchanged arcade game, and the fighters have to match on every frame. Then I play it myself before it goes out.
 
 <br>
 
