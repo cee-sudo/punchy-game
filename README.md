@@ -18,7 +18,7 @@ Version 0.5.6<br>
 <tr><td width="130"><b>Practice</b></td><td width="150"><i>Unfinished</i></td><td>Everything Fightcade's training script does, and more.</td></tr>
 <tr><td width="130"><b>Trials</b></td><td width="150"><i>Unfinished</i></td><td>Pick one thing to learn, like a combo, parry, hit confirm, anti-air or punish, and everything is built around learning it.</td></tr>
 <tr><td width="130"><b>World Tour</b></td><td width="150"><i>Unfinished</i></td><td>Inspired by the one in Alpha 3, with stages rebuilt in 3D. New York is the only one so far.</td></tr>
-<tr><td width="130"><b>Knowledge base</b></td><td width="150"><i>Unfinished</i></td><td>Information sourced from the wiki, placed where it's relevant.</td></tr>
+<tr><td width="130"><b>Knowledge base</b></td><td width="150"><i>Unfinished</i></td><td>Tips from the wiki, guides and real matches, right where you need them.</td></tr>
 <tr><td width="130"><b>Settings</b></td><td width="150"><i>Finished</i></td><td>All the settings you could ever want to play the game your way.</td></tr>
 </table>
 
