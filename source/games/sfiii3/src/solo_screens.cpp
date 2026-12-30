@@ -932,8 +932,11 @@ void SoloScreensBeforeFrame() {
     // (the checks, SOLO_RAM=EVERY:FOLDER/PREFIX: the game's memory, to look for where something is kept)
     if (static const char *const dump = getenv("SOLO_RAM"); dump) {
         static const int every = atoi(dump);
-        if (every > 0 && g_frames % every == 0) {
-            if (FILE *out = fopen((std::string(strchr(dump, ':') + 1) + std::to_string(g_frames)).c_str(), "wb")) {
+        static const char *const when = getenv("SOLO_RAM_WHEN"); // (FROM-TO: only those of the program's frames)
+        static const long from = when ? atol(when) : 0, to = when && strchr(when, '-') ? atol(strchr(when, '-') + 1) : 1L << 30;
+        const long now = TheMachine() ? static_cast<long>(TheMachine()->frame) : 0;
+        if (every > 0 && now % every == 0 && now >= from && now <= to) {
+            if (FILE *out = fopen((std::string(strchr(dump, ':') + 1) + std::to_string(now)).c_str(), "wb")) {
                 for (uint32_t at = 0x02000000; at < 0x02080000; at++) {
                     fputc(Ram8(at), out);
                 }

@@ -506,6 +506,7 @@ struct Port {
     // The machine and the game's sources, kept in memory and put back (run-ahead's and rollback's)
     void KeepState(std::vector<uint8_t> &data, bool inMemory = false);
     void PutBackState(const std::vector<uint8_t> &data, bool inMemory = false);
+    void PutBackPractice(const std::vector<uint8_t> &data);
     RollbackTest rollbackTest;
     void RollbackFrame(const uint16_t *real);
     // Online play (netplay.h): the other side found before the first frame, and each frame run through it

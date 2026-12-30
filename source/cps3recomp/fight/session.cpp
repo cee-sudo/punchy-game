@@ -6,6 +6,8 @@
 #include "state.h"
 #include "taps.h"
 
+#include <filesystem>
+#include <fstream>
 #include <algorithm>
 #include <utility>
 #include <cstdio>
@@ -219,6 +221,9 @@ namespace {
         }
         SetRam16(d.player[0] + d.x, static_cast<uint16_t>(x[0]));
         SetRam16(d.player[1] + d.x, static_cast<uint16_t>(x[1]));
+        if (getenv("SOLO_RECORDS")) { // (testing)
+            fprintf(stderr, "partner: begun over, place %d, at %d and %d\n", place, x[0], x[1]);
+        }
         Afresh(true);
     }
 
@@ -251,7 +256,9 @@ uint32_t Starts() {
     return g_starts;
 }
 
+static void ReadRecordings();
 void StartSession(Machine &machine) {
+    ReadRecordings();
     g_starts++;
     SetFeature("training_mode", true);
     machine.Reset();
@@ -269,6 +276,62 @@ bool Booting() {
 
 bool InSession() {
     return FeatureOn("training_mode");
+}
+void RecordBegin() {
+    g_dummy.Begin();
+    SetFeatureValue("dummy_record_start", 2); // (three seconds to get into place)
+    SetFeature("dummy_record", true);
+}
+void RecordEnd() {
+    if (!FeatureSetting("dummy_record")) {
+        return;
+    }
+    SetFeature("dummy_record", false);
+    g_dummy.End();
+    if (!g_solo.recordings.empty()) { // (kept for the next time the game is opened)
+        std::ofstream out(std::filesystem::u8path(g_solo.recordings), std::ios::binary);
+        for (const std::vector<uint16_t> &made : g_dummy.Made()) {
+            const uint32_t frames = static_cast<uint32_t>(made.size());
+            out.write(reinterpret_cast<const char *>(&frames), sizeof(frames));
+            out.write(reinterpret_cast<const char *>(made.data()), static_cast<std::streamsize>(made.size() * sizeof(uint16_t)));
+        }
+    }
+}
+// The recordings of the last time, as the first session begins
+static void ReadRecordings() {
+    static bool read = false;
+    if (read || g_solo.recordings.empty()) {
+        return;
+    }
+    read = true;
+    std::ifstream in(std::filesystem::u8path(g_solo.recordings), std::ios::binary);
+    fight::Dummy::Recordings made;
+    for (std::vector<uint16_t> &one : made) {
+        uint32_t frames = 0;
+        if (!in.read(reinterpret_cast<char *>(&frames), sizeof(frames)) || frames > fight::Dummy::kRecordingMost) {
+            return;
+        }
+        one.resize(frames);
+        if (frames && !in.read(reinterpret_cast<char *>(one.data()), static_cast<std::streamsize>(frames * sizeof(uint16_t)))) {
+            return;
+        }
+    }
+    g_dummy.SetMade(made);
+}
+size_t Recorded(int slot) {
+    return g_dummy.Length(slot);
+}
+void KeepingRecordings(const std::function<void()> &what) {
+    if (!InSession() || g_dummy.Recording()) { // (while one is made, going back takes its end back too)
+        what();
+        return;
+    }
+    const fight::Dummy::Recordings made = g_dummy.Made();
+    what();
+    if (getenv("SOLO_RECORDS")) { // (testing)
+        fprintf(stderr, "partner: a state put back, whose slot 1 had %zu; kept %zu\n", g_dummy.Length(0), made[0].size());
+    }
+    g_dummy.SetMade(made);
 }
 bool NoClock() {
     return InSession();

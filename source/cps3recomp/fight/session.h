@@ -16,6 +16,7 @@
 #include "system.h"
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -77,6 +78,11 @@ void StartSession(Machine &machine);
 // the fighter, the super art and the partner in one go). For the choice of characters only, never in a fight
 uint16_t OwnTaps(uint16_t held, uint64_t frame);
 bool InSession();
+// solo: the partner's recordings (fight.h, Dummy): begun, ended, a slot's frames, and kept while `what` puts a state back
+void RecordBegin();
+void RecordEnd();
+size_t Recorded(int slot);
+void KeepingRecordings(const std::function<void()> &what);
 // On the way to a session's character choice (it runs the game unseen meanwhile)
 bool Booting();
 // How many sessions have been started (a mode run in a session tells another's start from its own)

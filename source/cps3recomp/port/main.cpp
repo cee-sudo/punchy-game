@@ -717,6 +717,9 @@ bool Port::Init(std::string &error) {
         opt.features = kept;
     }
     LoadFeatures(opt.settingsPath, opt.features);
+    if (!opt.settingsPath.empty()) {
+        g_solo.recordings = PathText(TextPath(opt.settingsPath).parent_path() / "solo_recordings.bin");
+    }
     if (std::filesystem::path launcher = LauncherFolder(); !launcher.empty() && !opt.settingsPath.empty()) {
         // (the launcher's first-page switches, which the menu changes too: a collection's are in its own folder. Only
         // for the settings.ini the launcher gives, in the game's folder beside it: a check's own settings never
@@ -1180,7 +1183,7 @@ void Port::SoloAhead(SoloMenu::Do what) {
         std::vector<uint8_t> kept((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
         if (kept.size() > soloBoard.size() && std::equal(soloBoard.begin(), soloBoard.end(), kept.begin())) {
             kept.erase(kept.begin(), kept.begin() + static_cast<std::ptrdiff_t>(soloBoard.size()));
-            PutBackState(kept, false);
+            PutBackPractice(kept);
             SetFastForward(true);
             soloSettles = 44;
             soloKeeps = -1;
@@ -1241,6 +1244,10 @@ void Port::SoloAct(SoloMenu::Do what) {
         g_solo.sparring(*machine);
         return;
     case Do::Select: SoloAct(g_solo.sparringOn && g_solo.sparringOn() ? Do::Sparring : TheGame().inTraining && TheGame().inTraining() ? Do::Training : Do::Arcade); return;
+    case Do::Record:
+        menu.Close();
+        g_solo.recordBegin();
+        return;
     case Do::StartOver:
         menu.Close();
         for (size_t i = 0; i < TheGame().commands.size(); i++) {
@@ -1253,6 +1260,9 @@ void Port::SoloAct(SoloMenu::Do what) {
         menu.Close();
         if (!soloMatch.empty()) {
             PutBackState(soloMatch, true);
+            if (static const bool told = getenv("SOLO_MATCHES") != nullptr; told) {
+                fprintf(stderr, "match: begun again\n");
+            }
         }
         return;
     case Do::Title:
@@ -1294,8 +1304,17 @@ void Port::SoloAfterFrame() {
         return;
     }
     const int state = g_solo.matchState();
-    if (state == 1 && soloMatchState != 1) {
+    // (state 1 comes before every round: the match is kept at its first one only, or a rematch would go on from the last round
+    // with the match still counted as over, and its page would open again at once: issue 1)
+    static const bool told = getenv("SOLO_MATCHES") != nullptr, old = getenv("SOLO_MATCHES_OLD") != nullptr; // (the checks: what was kept, and when; as it was before)
+    if (told && state != soloMatchState) {
+        fprintf(stderr, "match: frame %llu state %d to %d, rounds won %d\n", static_cast<unsigned long long>(frame), soloMatchState, state, g_solo.roundsWon());
+    }
+    if (state == 1 && soloMatchState != 1 && (old || soloMatch.empty() || g_solo.roundsWon() == 0)) {
         KeepState(soloMatch, true); // (in the black between versus and the entrance)
+        if (told) {
+            fprintf(stderr, "match: kept\n");
+        }
     }
     soloMatchState = state;
     if (const int at = g_solo.choosing ? g_solo.choosing() : 0; at && at < 5) {
@@ -1308,6 +1327,9 @@ void Port::SoloAfterFrame() {
         }
     }
     if (g_solo.sparringOver && g_solo.sparringOver() && !menu.IsOpen()) {
+        if (told) {
+            fprintf(stderr, "match: its page opens\n");
+        }
         menu.solo.Open(SoloMenu::Page::Again);
     }
     if (g_solo.continueAsked && g_solo.continueAsked() && !menu.IsOpen()) {
@@ -2655,7 +2677,7 @@ bool Port::RewindTick() {
     }
     static std::vector<uint8_t> state;
     kept.state.Into(state);
-    PutBackState(state);
+    PutBackPractice(state);
     kept.stage.Into(state);
     machine->RestoreStage(state);
     machine->serviceButton = kept.input.service;
@@ -2694,7 +2716,7 @@ bool Port::PracticeBack() {
     if (!PracticeOn() || practice.state.empty()) {
         return false;
     }
-    PutBackState(practice.state);
+    PutBackPractice(practice.state);
     machine->RestoreStage(practice.stage);
     frame = practice.frame;
     if (!practice.attempt.empty()) {
@@ -2719,7 +2741,7 @@ bool Port::PracticeReplay() {
         Said("NOTHING TO REPLAY YET");
         return true;
     }
-    PutBackState(practice.state);
+    PutBackPractice(practice.state);
     machine->RestoreStage(practice.stage);
     frame = practice.frame;
     practice.last = practice.replay;
@@ -3020,6 +3042,12 @@ void Port::PutBackState(const std::vector<uint8_t> &data, bool inMemory) {
         TheGame().state(ar);
     }
     cps3recomp::StateLoaded();
+}
+
+// solo: ... but the partner's recordings, which stay the newest
+void Port::PutBackPractice(const std::vector<uint8_t> &data) {
+    const auto put = [&] { PutBackState(data); };
+    g_solo.keepRecordings ? g_solo.keepRecordings(put) : put();
 }
 
 void Port::Step(const uint16_t *players) {

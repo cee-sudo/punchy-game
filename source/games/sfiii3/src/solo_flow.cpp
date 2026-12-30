@@ -228,6 +228,7 @@ void StartTraining(Machine &m) {
     StopSparring();
     g_go = {};
     g_music = {};
+    SetFeature("dummy_record", false); // (the game closed in the middle of one)
     session::StartSession(m);
 }
 void StartSpar(Machine &m) {
@@ -352,6 +353,10 @@ void RegisterSolo(Game &game) {
     RegisterSparring(game);
     g_solo.sparring = StartSpar;
     g_solo.sparringOn = SparringOn;
+    g_solo.recordBegin = session::RecordBegin;
+    g_solo.recordEnd = session::RecordEnd;
+    g_solo.recorded = session::Recorded;
+    g_solo.keepRecordings = session::KeepingRecordings;
     g_solo.sparringOver = SparringOver;
     g_solo.sparringWords = WatchWords;
     g_solo.lastFight = LastFight;
@@ -373,6 +378,7 @@ void RegisterSolo(Game &game) {
         const auto part = [](int state) { return state == 2 ? 1 : state == 3 || state == 4 ? 2 : 0; };
         return mine != 5 ? part(mine) : session::InSession() && part(theirs) ? 2 + part(theirs) : ChoosingRival() ? 5 : 0;
     };
+    g_solo.roundsWon = [] { return Ram8(sfiii3::kRoundsWon[0]) + Ram8(sfiii3::kRoundsWon[1]); };
     g_solo.matchState = [] { return static_cast<int>(Ram8(sfiii3::kMatchState)); };
     g_solo.playing = [] { return g_go.run || session::InSession() || SparringOn(); };
 }

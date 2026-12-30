@@ -326,6 +326,7 @@ struct SoloWinner {
     int page = 0, frame = 0;     // frames since it came; the game's, counted
 };
 struct Solo {
+    std::string recordings;                    // practice: the file the partner's recordings are kept in
     std::string portraits;                     // the file of portraits made from the player's game (--make-portraits)
     bool (*selectScreen)(const SoloSelect &, uint32_t *, int, int) = nullptr; // all of character select
     bool (*rivalsScreen)(const SoloRivals &, uint32_t *, int, int) = nullptr; // the next opponent
@@ -336,6 +337,11 @@ struct Solo {
     void (*arcade)(Machine &) = nullptr;       // an arcade run, from character select
     void (*training)(Machine &) = nullptr;     // a training session, from character select
     void (*sparring)(Machine &) = nullptr;     // a match against the human-like opponent, from character select
+    void (*recordBegin)() = nullptr;           // practice: the player plays the partner, and it is recorded (fight/session.h)
+    void (*recordEnd)() = nullptr;             // ... done, if one was being made
+    size_t (*recorded)(int slot) = nullptr;    // ... how many frames a slot holds
+    std::string (*answerName)(int which) = nullptr; // practice: what the partner can answer with (dummy_answer from 1; "": not this fighter)
+    void (*keepRecordings)(const std::function<void()> &) = nullptr; // does it with the recordings left as they are
     bool (*sparringOn)() = nullptr;            // ... one is on
     const char *(*sparringWords)() = nullptr;  // what hurt the player most in it, and what to do (two lines, or none)
     bool (*lastFight)(std::string &against, int &won, int &lost) = nullptr; // the last match played to its end (against: solo_moves.inc's key)
@@ -349,6 +355,7 @@ struct Solo {
     void (*keepSound)(Machine &, const std::function<void()> &) = nullptr; // does it with the music left going on as it was
     bool (*untake)() = nullptr;                // Back while the game has not gone on yet from a fighter taken: not taken any more (false: none was)
     bool (*backToColour)() = nullptr;          // Back at the super arts: the colour again (false: there is none to choose)
+    int (*roundsWon)() = nullptr;              // in this match so far, both players' together
     int (*matchState)() = nullptr;             // 0 no match, 1 its beginning, 2 a round fought...
     void (*menuMusic)(Machine &, std::vector<int16_t> &) = nullptr; // a frame of the main menu's music (no game goes on then)
     void (*pauseMusic)(Machine &, std::vector<int16_t> &) = nullptr; // a frame of the paused game's sound (the game stands still)

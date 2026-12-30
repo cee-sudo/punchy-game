@@ -2,7 +2,7 @@
 
 <picture><source media="(prefers-color-scheme: light)" srcset="pictures/logo-light.png"><img src="pictures/logo.png" width="620" alt="Third Strike: Solo Edition"></picture>
 
-Version 0.5.6<br>
+Version 0.5.7<br>
 <br>
 [How to install](#download) &nbsp;·&nbsp; [YouTube](https://www.youtube.com/@3SDEV)
 
@@ -74,4 +74,3 @@ Windows will give you a false positive antivirus warning. The program is not sig
 **Do you hold rights to something here?** Please open an issue on this page and say what it is. It will be looked at promptly, and removed if it shouldn't be here.
 
 </details>
-

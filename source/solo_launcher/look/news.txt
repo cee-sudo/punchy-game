@@ -1,15 +1,14 @@
-0.5.6
-Playing in a window: no more black bars beside the 4:3 picture
-The launcher no longer makes a sound when there is an update
-It's all 4:3 now, menus and fights, like the arcade screen. For widescreen, choose Enhanced at the top of Options
-Character select has the original's own rings: blue for you, green for the other side
-Pick your fighter's color: choose a fighter, then scroll through all their original colors right in the bubble
-The widescreen camera, fixed: backgrounds stay put near the edges, and super moves keep the stage in place
-An Advanced menu (in Options): 46 settings. 4:3, scanlines, colors, color-blind help, darker stages, slower practice, rewind and more
-Every controller you plug in now works in fights
-Choose your own keys for up, down, left and right: Options, then Directions
-A complete UI overhaul, with a fresh new launcher hitting the web, straight out of 1998
-The New York subway, rebuilt in full 3D! Trains thunder past while you fight.
-Gill and Shin Akuma added as playable fighters
-# In progress
-World Tour: only one stop so far, New York. The full journey is still being made.
+0.5.7
+Rematch starts a new match again, instead of reopening the menu
+Practice: record your partner, then play against the recording
+Practice: your partner answers your hits with any move you pick
+Practice: your partner can red parry and get up quickly
+Practice: set health, super and stun, and start over in either corner
+Practice: see how far your moves reach, your charge, and how your partner blocked
+Practice: hit boxes no longer go missing
+# Unfinished
+Sparring: bots from Fightcade replays, meant to play like their characters
+Practice: everything Fightcade's training script does, and more
+Trials: pick one thing to learn, like a combo or a parry, and everything is built around it
+World Tour: inspired by the one in Alpha 3, with stages rebuilt in 3D. New York is the only one so far
+Knowledge base: tips from the wiki, guides and real matches, right where you need them

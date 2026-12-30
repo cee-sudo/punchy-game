@@ -161,7 +161,7 @@ int FeatureValue(const char *name) {
     // (a training aid, outside a training session: off)
     if (TheGame().inTraining && g_aids.count(it->first) && !TheGame().inTraining()) {
         // (... but for those that only show things, while a replay is watched)
-        static const std::set<std::string> kShown = {"damage_readout", "input_display", "frame_data", "frame_meter", "hit_boxes",
+        static const std::set<std::string> kShown = {"damage_readout", "input_display", "frame_data", "frame_meter", "hit_boxes", "hit_details", "reach_line", "charge_readout",
                                                      "parry_readout", "stun_readout"};
         if (!(g_watching || FeatureSetting("solo_shown")) || !kShown.count(it->first)) { // (solo_shown: Advanced, FIGHT SCREEN, in every fight)
             return 0;

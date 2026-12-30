@@ -176,7 +176,7 @@ namespace {
             return false;
         }
         for (int n = 0; n < count; n++) {
-            if (Peek32(at + n * 8) || Peek32(at + n * 8 + 4)) {
+            if (sfiii3::BoxWord(at + n * 8) || sfiii3::BoxWord(at + n * 8 + 2) || sfiii3::BoxWord(at + n * 8 + 4) || sfiii3::BoxWord(at + n * 8 + 6)) {
                 return true;
             }
         }
@@ -221,8 +221,8 @@ namespace {
                 for (int n = 0; n < list.count; n++) {
                     const uint32_t box = at + n * 8;
                     // (the lists are in main RAM or the program's tables)
-                    const int left = static_cast<int16_t>(Peek16(box)), width = static_cast<int16_t>(Peek16(box + 2));
-                    const int bottom = static_cast<int16_t>(Peek16(box + 4)), height = static_cast<int16_t>(Peek16(box + 6));
+                    const int left = sfiii3::BoxWord(box), width = sfiii3::BoxWord(box + 2);
+                    const int bottom = sfiii3::BoxWord(box + 4), height = sfiii3::BoxWord(box + 6);
                     if (!left && !width && !bottom && !height) {
                         continue;
                     }
@@ -537,6 +537,40 @@ namespace {
         return (who == 9 && (art == 0 || art == 2)) || ((who == 3 || who == 10 || who == 17 || who == 18 || who == 19) && art == 2);
     }
 
+    // solo: practice: the health, super bars and stun chosen for a player (0: as they are). Only in a training session
+    constexpr const char *kKeepLife[2] = {"practice_life", "practice_life_2"}, *kKeepBars[2] = {"practice_bars", "practice_bars_2"};
+    unsigned LifeKept(int p) {
+        const int choice = session::InSession() ? FeatureValue(kKeepLife[p]) : 0; // (full, half, a quarter)
+        return choice == 2 ? sfiii3::kFullLife / 4 : choice == 1 ? sfiii3::kFullLife / 2 : sfiii3::kFullLife;
+    }
+    void KeepSolo(int p) {
+        if (!session::InSession()) {
+            return;
+        }
+        const uint32_t base = Player(p);
+        const unsigned life = LifeKept(p);
+        if (life < sfiii3::kFullLife && Ram8(base + sfiii3::kLife) > life && Ram8(base + sfiii3::kLife) <= sfiii3::kFullLife) {
+            SetRam8(base + sfiii3::kLife, static_cast<uint8_t>(life));
+            g.health[p] = static_cast<uint8_t>(life);
+        }
+        const int bars = FeatureValue(kKeepBars[p]); // (1 none, 2 one, 3 two, 4 all)
+        const uint8_t most = Ram8(sfiii3::kMaxMeterCount[p]);
+        if (bars && most && !g.timedArt[p] && !Ram8(sfiii3::kSuperFreeze[p])) {
+            const uint8_t want = bars == 4 ? most : std::min<uint8_t>(static_cast<uint8_t>(bars - 1), most);
+            const uint8_t fill = want == most && TimedArt(p) ? Ram8(sfiii3::kMaxGauge[p]) : 0;
+            if (Ram8(sfiii3::kMeterCount[p]) != want || (want < most && Ram8(sfiii3::kGauge[p]) != 0)) {
+                SetRam8(sfiii3::kGauge[p], fill);
+                SetRam8(sfiii3::kMeterCount[p], want);
+                SetRam8(sfiii3::kMeterUpdate[p], 1);
+            }
+        }
+        if (const int stun = p == 1 ? FeatureValue("practice_stun") : 0; stun == 1) { // (never)
+            SetRam32(sfiii3::kStunMost[p] + 6, 0);
+        } else if (stun == 2 && session::Now(p) == fight::Doing::Free && Ram8(sfiii3::kStunMost[p]) > 1) { // (the next hit stuns)
+            SetRam8(sfiii3::kStunMost[p] + 6, static_cast<uint8_t>(Ram8(sfiii3::kStunMost[p]) - 1));
+        }
+    }
+
     bool FullMeter(int p) {
         return FeatureOn("gauge_refill") || FeatureOn(p == 0 ? "full_gauge" : "full_gauge_2"); // (training's; the cheat)
     }
@@ -547,6 +581,9 @@ void BattleState(Archive &ar);
 void BattleHud(Machine &m, std::vector<HudLine> &lines);
 void ModelHud(std::vector<HudLine> &lines, std::vector<HudBox> &boxes);
 bool ModelViewerOn();
+
+void SoloAnswers(fight::DummyOptions &options); // (solo_answers.cpp)
+void DetailsHud(std::vector<HudLine> &lines, std::vector<HudBox> &boxes); // (solo_details.cpp)
 
 void TrainingBeforeFrame(Machine &m) {
     if (InMatch()) {
@@ -566,6 +603,7 @@ void TrainingBeforeFrame(Machine &m) {
                 SetRam8(sfiii3::kMeterCount[p], most);
                 SetRam8(sfiii3::kMeterUpdate[p], 1);
             }
+            KeepSolo(p);
             // (no stun: what it has taken kept at none; one hit: health below full in a round is none)
             if (FeatureOn(p == 0 ? "no_stun" : "no_stun_2")) {
                 SetRam32(sfiii3::kStunMost[p] + 6, 0);
@@ -580,8 +618,8 @@ void TrainingBeforeFrame(Machine &m) {
             // (nobody knocked out in a session: health back to full below a quarter, until the game's knock-out has a
             // hook)
             if (session::NoKnockOut() && Ram8(base + sfiii3::kLife) < sfiii3::kFullLife / 4) {
-                SetRam8(base + sfiii3::kLife, sfiii3::kFullLife);
-                g.health[p] = sfiii3::kFullLife;
+                SetRam8(base + sfiii3::kLife, static_cast<uint8_t>(LifeKept(p)));
+                g.health[p] = static_cast<uint8_t>(LifeKept(p));
             }
         }
         if (session::NoClock()) {
@@ -600,6 +638,15 @@ void TrainingBeforeFrame(Machine &m) {
             OwnStageChosen(stage - 1, InMatch()); // (in the fight already on, at once)
         } else {
             StageChosen(stage > kOwnStages ? stage - kOwnStages : 0);
+        }
+    }
+    // (testing, SOLO_PICK=ME,PARTNER: those characters' numbers at character select)
+    if (static const char *const pick = getenv("SOLO_PICK"); pick) {
+        static const int want[2] = {atoi(pick), strchr(pick, ',') ? atoi(strchr(pick, ',') + 1) : atoi(pick)};
+        for (int p = 0; p < 2; p++) {
+            if (const uint8_t state = Ram8(sfiii3::kSelectState[p]); state >= 2 && state < 5) {
+                SetRam8(sfiii3::kChosen[p], static_cast<uint8_t>(want[p]));
+            }
         }
     }
     session::BeforeFrame(m);
@@ -703,6 +750,7 @@ void RegisterTraining(Game &game) {
     d.x = sfiii3::kX;
     d.health = sfiii3::kLife;
     d.healthFull = sfiii3::kFullLife;
+    d.healthMost = LifeKept;
     d.credits = sfiii3::kCredits;
     d.fighting = InMatch;
     // (character select: 0 no player, 1 coming in, 2 choosing a character, 3-4 the super art, 5 chosen)
@@ -724,6 +772,7 @@ void RegisterTraining(Game &game) {
         if (FeatureOn("hit_boxes")) {
             Boxes(boxes);
         }
+        DetailsHud(lines, boxes);
         if (g_red.on) {
             char text[48];
             snprintf(text, sizeof(text), "RED PARRY %d / %d", g_red.right, g_red.tried + (g_red.open ? 1 : 0));
@@ -794,6 +843,14 @@ void RegisterTraining(Game &game) {
          "and have it replay, or let the game play it. The score is at the top of the screen."},
         {"stun_readout", session::kPage, "Stun readout",
          "Under each health bar: how much stun the player has taken, and how much stuns them (it drains when they are left alone)."},
+        {"hit_details", session::kPage, "Hit details", "How player 2 blocked, and how many frames until it lands."},
+        {"reach_line", session::kPage, "Reach", "How far player 1's attack reached, and by how much it missed."},
+        {"charge_readout", session::kPage, "Charge", "How far player 1's charge moves are charged."},
+        {"practice_life", session::kPage, "Player 1's health", "Kept at, and filled again to.", 0, {"Full", "Half", "A quarter"}},
+        {"practice_life_2", session::kPage, "Player 2's health", "Kept at, and filled again to.", 0, {"Full", "Half", "A quarter"}},
+        {"practice_bars", session::kPage, "Player 1's super art", "Kept at so many bars.", 0, {"As it goes", "None", "One", "Two", "Full"}},
+        {"practice_bars_2", session::kPage, "Player 2's super art", "Kept at so many bars.", 0, {"As it goes", "None", "One", "Two", "Full"}},
+        {"practice_stun", session::kPage, "Player 2's stun", "How close player 2 is to being stunned.", 0, {"As it goes", "Never", "The next hit"}},
         {"gauge_refill", session::kPage, "Gauge refills", "Both players' super art gauge kept full, filled again after a super art."},
     };
     // (the corners: the players' walls are 164 from the camera's limits, which the camera's middle keeps between; seen
@@ -818,7 +875,7 @@ void RegisterTraining(Game &game) {
         start.id = Ram16(base + sfiii3::kAnimation + 2);
         return start;
     };
-    d.ownAids = {"hit_boxes", "dummy_parry", "dummy_stun_mash", "dummy_computer", "dummy_level", "training_watch", "parry_readout", "red_parry_drill", "stun_readout", "gauge_refill"};
+    d.ownAids = {"hit_boxes", "dummy_parry", "dummy_stun_mash", "dummy_computer", "dummy_level", "training_watch", "parry_readout", "red_parry_drill", "stun_readout", "gauge_refill", "hit_details", "reach_line", "charge_readout", "practice_life", "practice_life_2", "practice_bars", "practice_bars_2", "practice_stun"};
     // The dummy's guard: player 1's move starting or able to hit, near enough (280 across: the distance a move can hit
     // from is not known; nearer missed more, farther no fewer); standing against an attack from the air (made-up play,
     // three seeds: 25 hits taken to 43 with the toolkit's own, which crouches always)
@@ -856,6 +913,7 @@ void RegisterTraining(Game &game) {
     d.dummy.getUp.push_back({"Quick stand", [](int frame, uint16_t, uint16_t) -> uint16_t {
                                  return static_cast<uint16_t>(((frame / 2) & 1) ? 0 : kDown);
                              }});
+    SoloAnswers(d.dummy);
     d.dummy.downAfter = 12;
     d.dummy.getUpWords = "How player 2 gets up after being knocked down: where it fell, a quick stand (down as it lands), or either at random.";
     session::Register(d);

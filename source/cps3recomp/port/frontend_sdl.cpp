@@ -2234,9 +2234,9 @@ int RunWindowed(Port &port) {
         for (; g_solo.said; g_solo.said &= g_solo.said - 1) { // (character select's: the main menu's own)
             playNoise({static_cast<ui::Sound>(std::countr_zero(g_solo.said))});
         }
-        // (filming, SOLO_PAUSE_AT=FRAME: the pause menu opened once by itself, for tools/stage3d/menus.py)
+        // (filming, SOLO_PAUSE_AT=FRAME,...: the pause menu opened by itself, once for each, for tools/stage3d/menus.py)
         if (static const char *pauseAt = getenv("SOLO_PAUSE_AT"); pauseAt && !port.menu.IsOpen() && port.frame >= strtoull(pauseAt, nullptr, 10)) {
-            pauseAt = nullptr;
+            pauseAt = strchr(pauseAt, ',') ? strchr(pauseAt, ',') + 1 : nullptr;
             toggleMenu();
         }
         // (... SOLO_BACK_AT=FRAME: Back at character select, for tools/stage3d/select.py)

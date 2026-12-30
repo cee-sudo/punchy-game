@@ -85,6 +85,7 @@ constexpr uint32_t kAttack = 0x2DC;
 constexpr uint32_t kAttackLive = 0x2FE;     // byte: the attack may still hit (att_hit_ok)
 // The boxes: pointers to lists of boxes of 8 bytes (left, width, bottom, height: signed words, from the player's
 // place, x turned with the facing)
+int BoxWord(uint32_t at); // (one of those words: a list is in the program's tables or in main RAM; solo_details.cpp)
 struct BoxList {
     uint32_t offset;
     int count;

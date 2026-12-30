@@ -10,6 +10,7 @@
 
 #include "game.h"
 
+#include <array>
 #include <cstdint>
 #include <cstdio>
 #include <string>
@@ -254,6 +255,10 @@ struct DummyOptions {
     // Ways to get up after a knock-down (beyond where it fell): a name, and what is held at each frame of lying
     std::vector<Action> getUp;
     const char *getUpWords = "How player 2 gets up after being knocked down.";
+    // solo: what it answers with other than the recording (dummy_answer from 1: each frame's stick and buttons, and which frame's is to be the
+    // first it can move on), and in how many frames it can move again (0 now, -1 not known), asked once a frame
+    std::vector<uint16_t> (*answer)(int which, uint16_t towards, uint16_t away, size_t &press) = nullptr;
+    int (*recoversIn)() = nullptr;
     int downAfter = 34; // frames of reeling after which the dummy is taken to be knocked down
 };
 void RegisterDummy(const DummyOptions &options);
@@ -289,6 +294,14 @@ public:
     bool Recording() const {
         return m_g.recording;
     }
+    // solo: a recording begun in the slot chosen, whatever was going on; ended (its end trimmed); how many frames a slot holds; and all
+    // of them kept over a state put back (a saved spot, rewind: they would be the older ones again)
+    using Recordings = std::array<std::vector<uint16_t>, 3>;
+    void Begin();
+    void End();
+    size_t Length(int slot) const;
+    Recordings Made() const;
+    void SetMade(const Recordings &made);
     // The dummy's dice (kept with its state, so that a rollback or a match online throws the same): true `percent` times
     // in a hundred
     bool Chance(int percent) {
@@ -316,6 +329,12 @@ private:
         bool techPick = false, down = false;
     } m_g;
     std::vector<uint16_t> m_recordings[kSlots];
+    // solo: the answer by a move's name being done (at, -1: none), whether this reeling gets one, and whether that was decided
+    std::vector<uint16_t> m_answer;
+    int m_answerAt = -1;
+    bool m_answers = false, m_reeled = false;
+    Doing m_reeledAs = Doing::Free;
+    bool Answers(uint16_t &held, Doing doing, uint16_t towards, uint16_t away);
     int32_t m_countdown = 0; // frames before Record keeps anything ("Recording starts"; in save states from 7 on)
     uint32_t First(const std::vector<uint16_t> &recording) const;
     uint32_t Random();

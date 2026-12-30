@@ -196,6 +196,10 @@ void RegisterDummy(const DummyOptions &options) {
     game.features.push_back({"dummy_reversal_random", "Dummy", "Answers now and then",
                              "With an answer chosen: player 2 answers only one time in two, with any slot that has a recording, "
                              "so you cannot learn when or how it will."});
+    if (options.answer) {
+        game.features.push_back({"dummy_answer", "Dummy", "Answers with", "What player 2 answers with: the recording, or a move done on the first frame it can.", 0,
+                                 {"The recording", "A throw", "A low kick", "A jump away", "A back dash", "Move 1", "Move 2", "Move 3", "Move 4", "Move 5", "Move 6", "The super art"}});
+    }
     if (options.heldAction) {
         game.features.push_back({"dummy_tech", "Dummy", options.heldActionTitle, options.heldActionWords, 0, kPercentChoices});
     }
@@ -232,6 +236,39 @@ uint16_t Dummy::Turned(uint16_t held, bool onRight) const {
         held ^= kStickLeft | kStickRight;
     }
     return held;
+}
+
+void Dummy::Begin() {
+    if (m_g.recording) {
+        End();
+    }
+    m_answerAt = -1;
+    m_g.reversal = false;  // (it may be playing the one about to go)
+    m_g.recording = false; // (BeforeFrame takes it from here: the slot emptied, the count down)
+}
+void Dummy::End() {
+    std::vector<uint16_t> &made = m_recordings[m_g.recordSlot];
+    while (!made.empty() && made.back() == 0) {
+        made.pop_back();
+    }
+    m_countdown = 0;
+    m_g.recording = false;
+}
+size_t Dummy::Length(int slot) const {
+    return m_recordings[std::clamp(slot, 0, kSlots - 1)].size();
+}
+Dummy::Recordings Dummy::Made() const {
+    return {m_recordings[0], m_recordings[1], m_recordings[2]};
+}
+void Dummy::SetMade(const Recordings &made) {
+    for (size_t n = 0; n < made.size(); n++) {
+        m_recordings[n] = made[n];
+    }
+    const std::vector<uint16_t> &now = m_recordings[std::clamp(m_g.replaySlot, 0, kSlots - 1)];
+    if (m_g.replayAt >= now.size()) { // (the state was in the middle of a longer one)
+        m_g.replayAt = First(now);
+        m_g.reversal = false;
+    }
 }
 
 bool Dummy::StartReplay(bool any) {
@@ -283,11 +320,7 @@ void Dummy::BeforeFrame(uint16_t &one, uint16_t &two, const DummyView &view) {
     if (!record && m_g.recording) {
         // (switched off: without the standing about after the last press, which is only the time it took to work the
         // menu. The standing about before the first is kept, and left out as it plays if "Replays start" says so.)
-        std::vector<uint16_t> &made = m_recordings[m_g.recordSlot];
-        while (!made.empty() && made.back() == 0) {
-            made.pop_back();
-        }
-        m_countdown = 0;
+        End();
     }
     if (replay && !m_g.replaying) {
         StartReplay(replayAny);
@@ -303,6 +336,15 @@ void Dummy::BeforeFrame(uint16_t &one, uint16_t &two, const DummyView &view) {
     }
     constexpr uint16_t kHeld = kSticks | kButtons;
     const uint16_t keep = two & ~kHeld;
+    if (static const bool told = getenv("SOLO_RECORDS") != nullptr; told) { // (testing: what the partner is doing, as it changes)
+        static int last = -1;
+        const int now = static_cast<int>(view.doing) + 100 * (m_g.reversal ? 2 : m_g.replaying ? 1 : 0) + 1000 * (record ? 1 : 0);
+        if (now != last) {
+            fprintf(stderr, "partner: doing %d%s%s at %d, slots %zu %zu %zu\n", static_cast<int>(view.doing), record ? " RECORDED" : "",
+                    m_g.reversal ? " ANSWERS" : m_g.replaying ? " PLAYS" : "", m_g.replayAt, m_recordings[0].size(), m_recordings[1].size(), m_recordings[2].size());
+            last = now;
+        }
+    }
     if (record) {
         // Player 1's controls work player 2, and are kept (once the count down is over)
         if (m_countdown > 0) {
@@ -321,7 +363,7 @@ void Dummy::BeforeFrame(uint16_t &one, uint16_t &two, const DummyView &view) {
     const bool reeling = doing == Doing::HitStun || doing == Doing::GuardStun || doing == Doing::Held;
     m_g.stunFrames = reeling ? m_g.stunFrames + 1 : 0;
     const int reversal = FeatureValue("dummy_reversal"); // 1 after guarding, 2 after being hit, 3 either
-    if (doing == Doing::Free && m_g.was != Doing::Free && !m_g.reversal) {
+    if (doing == Doing::Free && m_g.was != Doing::Free && !m_g.reversal && FeatureValue("dummy_answer") == 0) {
         const bool guarded = m_g.was == Doing::GuardStun;
         const bool hit = m_g.was == Doing::HitStun || m_g.was == Doing::Held;
         const bool sometimes = FeatureOn("dummy_reversal_random");
@@ -336,7 +378,9 @@ void Dummy::BeforeFrame(uint16_t &one, uint16_t &two, const DummyView &view) {
     // What it does left alone
     uint16_t held = two & kHeld; // (nothing chosen: player 2's own controls)
     bool busy = false;           // doing something of a recording's
-    if (m_g.reversal) {
+    if (Answers(held, doing, towards, away)) {
+        busy = true;
+    } else if (m_g.reversal) {
         const std::vector<uint16_t> &recording = m_recordings[m_g.replaySlot];
         held = Turned(recording[m_g.replayAt], view.onRight);
         busy = true;
@@ -412,7 +456,7 @@ void Dummy::BeforeFrame(uint16_t &one, uint16_t &two, const DummyView &view) {
         m_g.getUpPick = static_cast<int32_t>(Random() % static_cast<uint32_t>(ways + 1)); // (at random: as it goes down)
     }
     m_g.down = down;
-    if (down) {
+    if (down && !(busy && m_answerAt >= 0)) { // (nor over the answer's motion)
         int getUp = FeatureValue("dummy_getup");
         if (getUp == ways + 1) {
             getUp = m_g.getUpPick;
@@ -422,6 +466,49 @@ void Dummy::BeforeFrame(uint16_t &one, uint16_t &two, const DummyView &view) {
         }
     }
     two = static_cast<uint16_t>(keep | held);
+}
+
+// solo: the answer by a move's name. Its motion begins while the dummy still reels, so that its button is pressed on the first frame it can move;
+// hit again before that, it waits for the new end; an end that is not known yet (the first time a way of getting up is seen): as it is free
+bool Dummy::Answers(uint16_t &held, Doing doing, uint16_t towards, uint16_t away) {
+    const int in = g_options.recoversIn ? g_options.recoversIn() : -1;
+    const int which = FeatureValue("dummy_answer"), after = FeatureValue("dummy_reversal");
+    if (!which || !after || !g_options.answer) {
+        m_answerAt = -1, m_answers = m_reeled = false;
+        return false;
+    }
+    const bool reeling = doing == Doing::HitStun || doing == Doing::GuardStun || doing == Doing::Held;
+    if (reeling) {
+        if (!m_reeled) {
+            m_answerAt = -1;
+            m_answers = !FeatureOn("dummy_reversal_random") || (Random() & 0x100);
+        }
+        m_reeled = true;
+        if (m_answerAt < 0 || in < 0 || in > static_cast<int>(m_answer.size())) {
+            m_answerAt = -1;
+        }
+    }
+    m_reeledAs = reeling ? doing : m_reeledAs;
+    const bool wanted = m_answers && (after & (m_reeledAs == Doing::GuardStun ? 1 : 2));
+    if (m_answerAt < 0 && wanted && m_reeled && (reeling ? in >= 0 : doing == Doing::Free)) {
+        size_t press = 0;
+        std::vector<uint16_t> now = g_options.answer(which, towards, away, press);
+        if (!now.empty() && (!reeling || in <= static_cast<int>(press))) {
+            m_answer = std::move(now);
+            m_answerAt = 0;
+        }
+    }
+    if (!reeling) {
+        m_reeled = false;
+    }
+    if (m_answerAt < 0) {
+        return false;
+    }
+    held = m_answer[static_cast<size_t>(m_answerAt)];
+    if (++m_answerAt >= static_cast<int>(m_answer.size())) {
+        m_answerAt = -1, m_answers = false;
+    }
+    return true;
 }
 
 void Dummy::Serialize(Archive &ar) {

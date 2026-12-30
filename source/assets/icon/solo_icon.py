@@ -5,19 +5,27 @@ from PIL import Image, ImageDraw
 HERE = Path(__file__).parent
 INK, PAPER = (18, 18, 20, 255), (238, 234, 224, 255)
 
+# (the user, 2026-12-30: "isn't that pixelated. It should be": stepped feet and arches, so its dots are seen, and every size Windows asks for at 100 to 200%
+# is here as whole dots, or Windows smooths the nearest one)
+GRIDS = {16: ((2, 13), 2, [(3, 4), (7, 8), (11, 12)]), 20: ((3, 16), 2, [(4, 5), (9, 10), (14, 15)]),
+         24: ((3, 20), 3, [(4, 6), (10, 13), (17, 19)]), 32: ((4, 27), 4, [(6, 9), (14, 17), (22, 25)])}  # (ends, a bar's height, the stems)
 def icon(n):
-    if n == 24:  # (one and a half times 16 does not go into whole dots: its own drawing)
-        grid, bars, stems = 24, [(3, 3, 20, 5), (3, 18, 20, 20)], [(4, 6), (10, 13), (17, 19)]
-    else:
-        grid, bars, stems = 16, [(2, 2, 13, 3), (2, 12, 13, 13)], [(3, 4), (7, 8), (11, 12)]
-    im = Image.new("RGBA", (grid, grid), INK); d = ImageDraw.Draw(im)
-    for box in bars + [(x0, bars[0][3], x1, bars[1][1]) for x0, x1 in stems]:
-        d.rectangle(box, fill=PAPER)
+    g = next(g for g in (32, 24, 20, 16) if n % g == 0)
+    (a, b), high, stems = GRIDS[g]
+    im = Image.new("RGBA", (g, g), INK); d = ImageDraw.Draw(im)
+    for x0, x1 in stems: d.rectangle((x0, a, x1, b), fill=PAPER)
+    for top in (a, b - high + 1): d.rectangle((a, top, b, top + high - 1), fill=PAPER)
+    for y in (a, b):  # (the bars' outer corners off)
+        for x in (a, b): im.putpixel((x, y), INK)
+    if g > 16:  # (a step where a stem meets a bar)
+        for x0, x1 in stems:
+            for y in (a + high, b - high):
+                im.putpixel((x0 - 1, y), PAPER); im.putpixel((x1 + 1, y), PAPER)
     return im.resize((n, n), Image.NEAREST)
 
 for n in (16, 24, 32, 48, 64, 128, 256, 512, 1024):
     icon(n).save(HERE / "png" / f"icon-{n}.png")
-sizes = (16, 24, 32, 48, 64, 128, 256)
+sizes = (16, 20, 24, 32, 40, 48, 60, 64, 72, 80, 96, 128, 256)
 icon(256).save(HERE / "icon.ico", sizes=[(n, n) for n in sizes], append_images=[icon(n) for n in sizes[:-1]])
 data = (HERE / "png" / "icon-512.png").read_bytes()
 rows = "\n".join("    " + " ".join(f"0x{b:02x}," for b in data[i:i + 20]) for i in range(0, len(data), 20))
