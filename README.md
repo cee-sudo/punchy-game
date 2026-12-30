@@ -27,8 +27,6 @@ Other things in it:
 - A World Tour mode inspired by the one in Alpha 3
 - All the settings you could ever want to play the game your way
 
-It's not a replacement for playing online. It's just another way to engage with the game.
-
 ### The bots
 
 They're only in Sparring and World Tour, never in arcade mode. So far I've recorded about 100 players from Fightcade replays, D rank up to S, and each bot level is based on players at that level. Most of them are D, C and B, so I still need a lot more high rank matches.
