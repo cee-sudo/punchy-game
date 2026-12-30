@@ -16,7 +16,7 @@ The original arcade run, with the original opponents and difficulty. Widescreen,
 
 ### Sparring
 
-Full matches against bots built from Fightcade replays. About 100 players recorded so far, D rank to S. More A and S rank players are next.
+Full matches against bots built from Fightcade replays.
 
 ### Practice
 
