@@ -14,12 +14,12 @@ Everything here is a work in progress.<br>
 <h2><picture><source media="(prefers-color-scheme: light)" srcset="pictures/title-2-light.png"><img src="pictures/title-2.png" height="28" alt="The game"></picture></h2>
 
 <table>
-<tr><td width="130"><b>Arcade</b></td><td>1:1 with the original opponents and difficulty.</td></tr>
-<tr><td width="130"><b>Sparring</b></td><td>Full matches against bots built from Fightcade replays, made to be a tougher fight than the game's own CPU.</td></tr>
-<tr><td width="130"><b>Practice</b></td><td>Hit boxes<br>Startup, recovery and advantage for every move you do<br>Parry timing, down to how early or late you were<br>Red parry and hit confirm drills<br>Slow motion, rewind and save points</td></tr>
-<tr><td width="130"><b>Trials</b></td><td>Not in the menus yet, but it will be. A more focused form of practice, where each drill works on one thing:<br>Combos, from first links to full super combos<br>Parries, from single hits to whole supers<br>Hit confirms<br>Anti-airs<br>Punishes<br>Throws and throw escapes<br>Getting up under pressure</td></tr>
-<tr><td width="130"><b>World Tour</b></td><td>Inspired by the one in Alpha 3, with stages rebuilt in 3D. New York is the first one.</td></tr>
-<tr><td width="130"><b>Settings</b></td><td>All the settings you could ever want to play the game your way.</td></tr>
+<tr><td width="130"><b>Arcade</b></td><td width="150"><i>In the game</i></td><td>1:1 with the original opponents and difficulty.</td></tr>
+<tr><td width="130"><b>Sparring</b></td><td width="150"><i>Half done</i></td><td>Full matches against bots built from Fightcade replays, made to be a tougher fight than the game's own CPU. You can play it now, the bots are still being worked on.</td></tr>
+<tr><td width="130"><b>Practice</b></td><td width="150"><i>In the game</i></td><td>Hit boxes<br>Startup, recovery and advantage for every move you do<br>Parry timing, down to how early or late you were<br>Red parry and hit confirm drills<br>Slow motion, rewind and save points</td></tr>
+<tr><td width="130"><b>Trials</b></td><td width="150"><i>Not in the game yet</i></td><td>A more focused form of practice, where each drill works on one thing:<br>Combos, from first links to full super combos<br>Parries, from single hits to whole supers<br>Hit confirms<br>Anti-airs<br>Punishes<br>Throws and throw escapes<br>Getting up under pressure</td></tr>
+<tr><td width="130"><b>World Tour</b></td><td width="150"><i>Half done</i></td><td>Inspired by the one in Alpha 3, with stages rebuilt in 3D. New York is the only one so far.</td></tr>
+<tr><td width="130"><b>Settings</b></td><td width="150"><i>In the game</i></td><td>All the settings you could ever want to play the game your way.</td></tr>
 </table>
 
 <br>
