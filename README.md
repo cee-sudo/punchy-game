@@ -22,14 +22,6 @@ Version 0.5.4<br>
 
 <br>
 
-<h2><picture><source media="(prefers-color-scheme: light)" srcset="pictures/title-3-light.png"><img src="pictures/title-3.png" height="28" alt="How it's made"></picture></h2>
-
-Every time the game's code changes, the same matches are run here and in the original arcade program, and both fighters have to line up on every frame, 5,000 frames a match.
-
-For the bots, each replay is picked by hand and recorded frame by frame: every input, hit, block, parry and throw. The bots are recorded the same way and compared with the players they're based on.
-
-<br>
-
 <a name="download"></a>
 <h2><picture><source media="(prefers-color-scheme: light)" srcset="pictures/title-1-light.png"><img src="pictures/title-1.png" height="28" alt="Download"></picture></h2>
 
