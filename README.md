@@ -2,7 +2,7 @@
 
 <picture><source media="(prefers-color-scheme: light)" srcset="pictures/logo-light.png"><img src="pictures/logo.png" width="620" alt="Third Strike: Solo Edition"></picture>
 
-### Learn 3rd Strike on your own, then take it online
+### The arcade classic, made for playing solo
 
 `Single-player` &nbsp; `Beginner friendly` &nbsp; `Windows 10 and 11` &nbsp; `Controller ready`
 
@@ -16,14 +16,12 @@ Version 0.5.4<br>
 
 <br>
 
-Solo Edition is a place to learn 3rd Strike at your own pace. **It isn't an easier version.** The fights are the original game: same moves, same damage, same timing. Arcade mode keeps the original's opponents and difficulty, so expect to lose at first.
-
-It's for players who want to get better before, or between, matches against real people. What you learn here is meant to work the same on Fightcade.
+Solo Edition is 3rd Strike built around single-player. **It isn't an easier version.** The fights are the original game: same moves, same damage, same timing. Arcade mode keeps the original's opponents and difficulty, so expect to lose at first.
 
 - **Arcade**: the original run, as it was
 - **Sparring**: full matches against opponents that fight back, at different ranks
 - **Practice**: try out moves and combos without pressure
-- **World Tour**: a journey around the world, still being made (one stop so far)
+- **World Tour**: a single-player journey around the world, still being made (one stop so far)
 
 <br>
 
