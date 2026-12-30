@@ -32,7 +32,7 @@ Version 0.5.6<br>
 3. Choose your own copy of the game (not included): *Street Fighter III 3rd Strike: Fight for the Future* (**Japan 990512, NO CD**), as `sfiii3nr1.zip`. If you play on Fightcade, it's found by itself.
 4. Press **Play**.
 
-Windows will give you a false positive antivirus warning. The program is not signed.
+Windows will give you a false positive antivirus warning. The program is not signed. You can check it yourself on [VirusTotal](https://www.virustotal.com/gui/home/upload).
 
 <br>
 
