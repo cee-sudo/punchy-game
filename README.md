@@ -24,7 +24,7 @@ Same opponents, same difficulty, same pace. Every move, every hit and all the ti
 
 | | |
 |---|---|
-| **Sparring** | Full matches against new opponents, built to act more like people. They're still being worked on, and they're never in arcade mode. |
+| **Sparring** | Full matches against new opponents, built from Fightcade replays of real players, from beginner to top rank. Still being worked on, and never in arcade mode. |
 | **Practice** | See hit boxes, how fast each move is, and whether your parry was early or late. Slow it down, rewind, try again. |
 | **World Tour** | A journey around the world, inspired by the one in *Street Fighter Alpha 3*, with stages rebuilt in 3D. In progress: one stop so far, New York. |
 | **Settings** | Picture, colors, sound, color-blind help, what's shown in a fight, and more. Anything that changes how a fight plays is off until you turn it on. |
@@ -34,6 +34,29 @@ Same opponents, same difficulty, same pace. Every move, every hit and all the ti
 - **Is it an easier version?** No. The fights are the same, and arcade mode is as hard as it always was.
 - **Does it replace playing online?** No. It's just another way to engage with the game.
 - **Is it made with AI?** The code is written with Claude, an AI, and directed by one person. It stands on years of work by this community, all of it [credited below](#credits).
+
+### How it's made
+
+**The fights are checked, not promised.** Every time the game's code changes, the same matches are played in Solo Edition and in the plain arcade game, 5,000 frames each, and both fighters are compared frame by frame. If anything differs, it doesn't go out. That's how new menus and widescreen can go in without changing how it plays.
+
+**The opponents come from replays.** So far that's recorded matches of about 100 Fightcade players, ranked D to S. Their habits are counted: how often they jump, throw, parry and block, how far apart they stand, how they move the stick. Each bot level is built from players of that level, then counted by the same tool and compared with them. Most of the recordings are from lower and middle ranks today. More high-ranked replays are the next step.
+
+<details>
+<summary><b>How the data is kept clean</b></summary>
+<br>
+
+- Only real matches between two people count. Test recordings are left out.
+- The replays are picked by hand and played back in Fightcade's own replay viewer. Nothing is scraped from its site.
+- Original recordings are never edited. Every number is worked out again from them, so a fixed mistake is fixed everywhere.
+- Recordings with missing frames count for less, or not at all. So do players whose rank clearly doesn't fit how they play.
+- One player is one sample, so nobody who plays a lot tips the numbers.
+- Small samples aren't trusted. Early findings from 10 players changed at 20, so we wait for at least 15 per rank. A and S rank aren't there yet.
+- Wrong guesses are written down as wrong, not quietly dropped.
+- No names are kept in the results or in the game, and the recordings aren't shared.
+
+</details>
+
+**Every update is played by a person first.** The checks catch what can be measured. Whether it feels right can't be.
 
 <br>
 
