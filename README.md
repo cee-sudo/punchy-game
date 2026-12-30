@@ -25,7 +25,7 @@ Other things in it:
 - Sparring, against bots I'm building from Fightcade replays
 - A practice mode with hit boxes, move timings, slow motion and rewind
 - A World Tour mode inspired by the one in Alpha 3
-- A lot of settings. The ones that change how a fight plays start turned off
+- All the settings you could ever want to play the game your way
 
 It's not a replacement for playing online. It's just another way to engage with the game.
 
