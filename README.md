@@ -2,26 +2,38 @@
 
 <picture><source media="(prefers-color-scheme: light)" srcset="pictures/logo-light.png"><img src="pictures/logo.png" width="620" alt="Third Strike: Solo Edition"></picture>
 
-### The arcade classic, made for playing solo
+### The arcade original, untouched. Everything else is up to you.
 
-`Single-player` &nbsp; `Beginner friendly` &nbsp; `Windows 10 and 11` &nbsp; `Controller ready`
+`Single-player` &nbsp; `Free` &nbsp; `Windows 10 and 11` &nbsp; `Controller ready`
 
 <p><img src="pictures/clip.webp" width="760" alt="The game in motion: four fights"></p>
 
 Version 0.5.4<br>
-**World Tour is in progress!**<br><br>
+<br>
 [How to install](#download) &nbsp;·&nbsp; [YouTube](https://www.youtube.com/@3SDEV)
 
 </div>
 
 <br>
 
-Solo Edition is 3rd Strike built around single-player. **It isn't an easier version.** The fights are the original game: same moves, same damage, same timing. Arcade mode keeps the original's opponents and difficulty, so expect to lose at first. It's not a replacement for online, just another way to engage with the game.
+### Arcade mode is the arcade game
 
-- **Arcade**: the original run, as it was
-- **Sparring**: full matches against opponents that fight back, at different ranks
-- **Practice**: try out moves and combos without pressure
-- **World Tour**: a single-player journey around the world, still being made (one stop so far)
+Same opponents, same difficulty, same pace. Every move, every hit and all the timing are the original's. It's only presented in a different way: new menus, a new character select and a widescreen picture. Want it like the cabinet? You can have 4:3 with scanlines instead, in Options.
+
+### And if you want more
+
+| | |
+|---|---|
+| **Sparring** | Full matches against new opponents, built to act more like people. They're still being worked on, and they're never in arcade mode. |
+| **Practice** | See hit boxes, how fast each move is, and whether your parry was early or late. Slow it down, rewind, try again. |
+| **World Tour** | A journey around the world, inspired by the one in *Street Fighter Alpha 3*, with stages rebuilt in 3D. In progress: one stop so far, New York. |
+| **Settings** | Picture, colors, sound, color-blind help, what's shown in a fight, and more. Anything that changes how a fight plays is off until you turn it on. |
+
+### Good to know
+
+- **Is it an easier version?** No. The fights are the same, and arcade mode is as hard as it always was.
+- **Does it replace playing online?** No. It's just another way to engage with the game.
+- **Is it made with AI?** The code is written with Claude, an AI, and directed by one person. It stands on years of work by this community, all of it [credited below](#credits).
 
 <br>
 
@@ -37,6 +49,7 @@ Windows may say it doesn't know the program. That's because it's new and not sig
 
 <br>
 
+<a name="credits"></a>
 <h2><picture><source media="(prefers-color-scheme: light)" srcset="pictures/title-5-light.png"><img src="pictures/title-5.png" height="28" alt="Credits"></picture></h2>
 
 <details>
