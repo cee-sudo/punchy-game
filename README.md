@@ -10,31 +10,19 @@ Version 0.5.4<br>
 
 <br>
 
-### Arcade
+<h2><picture><source media="(prefers-color-scheme: light)" srcset="pictures/title-2-light.png"><img src="pictures/title-2.png" height="28" alt="The game"></picture></h2>
 
-The original arcade run, with the original opponents and difficulty. Widescreen, or 4:3 with scanlines.
+<table>
+<tr><td width="130"><b>Arcade</b></td><td>The original arcade run, with the original opponents and difficulty.<br>Widescreen, or 4:3 with scanlines.</td></tr>
+<tr><td width="130"><b>Sparring</b></td><td>Full matches against bots built from Fightcade replays.</td></tr>
+<tr><td width="130"><b>Practice</b></td><td>Hit boxes<br>Startup, recovery and advantage for every move you do<br>Parry timing, down to how early or late you were<br>Red parry and hit confirm drills<br>Slow motion, rewind and save points</td></tr>
+<tr><td width="130"><b>World Tour</b></td><td>Inspired by the one in Alpha 3, with stages rebuilt in 3D. In progress.</td></tr>
+<tr><td width="130"><b>Settings</b></td><td>All the settings you could ever want to play the game your way.</td></tr>
+</table>
 
-### Sparring
+<br>
 
-Full matches against bots built from Fightcade replays.
-
-### Practice
-
-- Hit boxes
-- Startup, recovery and advantage for every move you do
-- Parry timing, down to how early or late you were
-- Red parry and hit confirm drills
-- Slow motion, rewind and save points
-
-### World Tour
-
-Inspired by the one in Alpha 3, with stages rebuilt in 3D. In progress.
-
-### Settings
-
-All the settings you could ever want to play the game your way.
-
-### How it's made
+<h2><picture><source media="(prefers-color-scheme: light)" srcset="pictures/title-3-light.png"><img src="pictures/title-3.png" height="28" alt="How it's made"></picture></h2>
 
 Every time the game's code changes, the same matches are run here and in the original arcade program, and both fighters have to line up on every frame, 5,000 frames a match.
 
@@ -50,7 +38,9 @@ For the bots, each replay is picked by hand and recorded frame by frame: every i
 3. Choose your own copy of the game (not included): *Street Fighter III 3rd Strike: Fight for the Future* (**Japan 990512, NO CD**), as `sfiii3nr1.zip`. If you play on Fightcade, it's found by itself.
 4. Press **Play**.
 
-Windows may say it doesn't know the program. That's because it's new and not signed. When there's a new version, the launcher says so. Press **Update**, and both the launcher and the game are updated. To know that, it asks GitHub when it opens, and it sends nothing about you.
+Windows may say it doesn't know the program. That's because it's new and not signed.
+
+When there's a new version, the launcher says so. Press **Update**, and both the launcher and the game are updated. To know that, it asks GitHub when it opens, and it sends nothing about you.
 
 <br>
 
