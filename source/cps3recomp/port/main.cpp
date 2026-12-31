@@ -95,7 +95,7 @@ bool Movie::Save(const std::string &path) const {
 }
 
 namespace {
-    constexpr uint32_t kStateVersion = 8; // (2: the colours made again from colour RAM, not kept; 3: the custom soundtrack's place;
+    constexpr uint32_t kStateVersion = 9; // (2: the colours made again from colour RAM, not kept; 3: the custom soundtrack's place;
                                           // 4: the native mixer's voices; 5: the team battle's super arts and online flag;
                                           // 6: the training's timed super arts; 7: the dummy's count down before recording;
                                           // 8: the same layout, the board's timing anew, so that a match kept before is not replayed)
@@ -1173,6 +1173,13 @@ void Port::SoloKeep() {
 
 void Port::SoloAhead(SoloMenu::Do what) {
     using Do = SoloMenu::Do;
+    if (what == Do::Trial) { // (nothing kept for it: it goes through character select by itself, solo_trials.cpp)
+        soloMatch.clear();
+        g_solo.trial(*machine);
+        soloBegun = true;
+        soloKeeps = -1;
+        return;
+    }
     if (what == Do::Arcade || what == Do::Training || what == Do::Sparring) {
         soloMatch.clear();
         (what == Do::Arcade ? g_solo.arcade : what == Do::Training ? g_solo.training : g_solo.sparring)(*machine);
@@ -1212,7 +1219,7 @@ void Port::SoloAhead(SoloMenu::Do what) {
 
 void Port::SoloAct(SoloMenu::Do what) {
     using Do = SoloMenu::Do;
-    if (soloBegun && (what == Do::Arcade || what == Do::Training || what == Do::Sparring)) {
+    if (soloBegun && (what == Do::Arcade || what == Do::Training || what == Do::Sparring || what == Do::Trial)) {
         soloBegun = false;
         for (; soloSettles; soloSettles--) { // (a slow picture: what is left of it at once)
             RunFrame();
@@ -1243,10 +1250,22 @@ void Port::SoloAct(SoloMenu::Do what) {
         soloMatch.clear();
         g_solo.sparring(*machine);
         return;
+    case Do::Trial:
+        menu.Close();
+        soloMatch.clear();
+        g_solo.trial(*machine);
+        return;
+    case Do::TrialShow:
+        menu.Close();
+        g_solo.trialShow();
+        return;
     case Do::Select: SoloAct(g_solo.sparringOn && g_solo.sparringOn() ? Do::Sparring : TheGame().inTraining && TheGame().inTraining() ? Do::Training : Do::Arcade); return;
     case Do::Record:
         menu.Close();
         g_solo.recordBegin();
+        return;
+    case Do::ClearSlot: // (the menu stays open)
+        g_solo.recordClear(FeatureSetting("dummy_slot"));
         return;
     case Do::StartOver:
         menu.Close();
@@ -3005,7 +3024,7 @@ bool Port::LoadState(const std::string &path, std::string &error) {
     ar.Mark(0x43505332);
     uint32_t version = 0;
     ar.Pod(version);
-    const bool known = version == kStateVersion || version == 7 || version == 6 || version == 3; // (3: the native mixer put back from the chip;
+    const bool known = version == kStateVersion || version == 8 || version == 7 || version == 6 || version == 3; // (3: the native mixer put back from the chip;
                                                                                    // 6: only the dummy's count down missing)
     ar.version = version;
     if (ar.Ok() && known) {
@@ -4605,6 +4624,23 @@ void Port::RunFrame() {
             } else {
                 fprintf(stderr, "side art: %s not written\n", m.file.c_str());
             }
+        }
+    }
+    // (a look at the original stages, SOLO_STAGE_SHOTS=PREFIX: the stage without its fighters, once for every fourth place of the camera, as
+    // PREFIX<camera x>.png. The game's art: it stays on this PC)
+    if (static const char *const shots = getenv("SOLO_STAGE_SHOTS"); shots && machine->board.native.camera.stage >= 0 && machine->board.native.camera.y == 0) {
+        static std::vector<bool> seen(2048);
+        const int across = machine->board.native.camera.x;
+        SceneExport::Scene cut;
+        if (across >= 0 && across < 2048 && across % 4 == 0 && !seen[static_cast<size_t>(across)] && SceneExport::Take(*machine, cut) && !cut.parts.empty()) {
+            seen[static_cast<size_t>(across)] = true;
+            std::vector<uint32_t> only(cut.picture.size(), 0xFFFF00FFu);
+            for (const SceneExport::Layer &part : cut.parts) {
+                for (size_t i = 0; part.name.starts_with("part-stage") && !part.empty && i < only.size(); i++) {
+                    only[i] = part.pixels[i] >> 24 ? part.pixels[i] | 0xFF000000u : only[i];
+                }
+            }
+            WritePng((shots + std::to_string(across) + ".png").c_str(), only.data(), static_cast<uint32_t>(cut.width), static_cast<uint32_t>(cut.height));
         }
     }
     // (filming, SOLO_CUTOUT=FIRST:PREFIX: from that frame on, the fighters and what flies about them as PREFIX<frame>.png, magenta where the

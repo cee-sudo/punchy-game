@@ -277,6 +277,7 @@ bool Booting() {
 bool InSession() {
     return FeatureOn("training_mode");
 }
+static void KeepRecordings();
 void RecordBegin() {
     g_dummy.Begin();
     SetFeatureValue("dummy_record_start", 2); // (three seconds to get into place)
@@ -288,6 +289,19 @@ void RecordEnd() {
     }
     SetFeature("dummy_record", false);
     g_dummy.End();
+    KeepRecordings();
+}
+void RecordClear(int slot) { // (-1: all)
+    fight::Dummy::Recordings made = g_dummy.Made();
+    for (int n = 0; n < static_cast<int>(made.size()); n++) {
+        if (n == slot || slot < 0) {
+            made[static_cast<size_t>(n)].clear();
+        }
+    }
+    g_dummy.SetMade(made);
+    KeepRecordings();
+}
+static void KeepRecordings() {
     if (!g_solo.recordings.empty()) { // (kept for the next time the game is opened)
         std::ofstream out(std::filesystem::u8path(g_solo.recordings), std::ios::binary);
         for (const std::vector<uint16_t> &made : g_dummy.Made()) {
@@ -309,7 +323,7 @@ static void ReadRecordings() {
     for (std::vector<uint16_t> &one : made) {
         uint32_t frames = 0;
         if (!in.read(reinterpret_cast<char *>(&frames), sizeof(frames)) || frames > fight::Dummy::kRecordingMost) {
-            return;
+            break; // (a file of three, from before 2026-12-30)
         }
         one.resize(frames);
         if (frames && !in.read(reinterpret_cast<char *>(one.data()), static_cast<std::streamsize>(frames * sizeof(uint16_t)))) {

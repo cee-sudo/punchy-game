@@ -82,6 +82,7 @@ bool InSession();
 void RecordBegin();
 void RecordEnd();
 size_t Recorded(int slot);
+void RecordClear(int slot);
 void KeepingRecordings(const std::function<void()> &what);
 // On the way to a session's character choice (it runs the game unseen meanwhile)
 bool Booting();

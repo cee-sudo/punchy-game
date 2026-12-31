@@ -49,6 +49,7 @@ int WidestPicture(); // widescreen.cpp
 void RegisterWidescreen(); // widescreen.cpp
 void TrainingBeforeFrame(Machine &m);
 void ScenarioBeforeFrame(Machine &m);
+void TrialsBeforeFrame(Machine &m); // (solo_trials.cpp)
 void RegisterScenarios(Game &game);
 std::string MatchLabel();
 const char *FighterName(int player); // battle.cpp
@@ -103,6 +104,7 @@ namespace {
         StagesBeforeFrame(m);
         TrainingBeforeFrame(m);
         ScenarioBeforeFrame(m); // (after the session's: its controls for player 2 are the last word)
+        TrialsBeforeFrame(m);   // (solo: so are a trial's)
         BattleBeforeFrame(m);
         ModelBeforeFrame(m);
         AttractBeforeFrame(m);

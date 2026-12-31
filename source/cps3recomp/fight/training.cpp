@@ -7,6 +7,7 @@
 
 #include "state.h"
 
+#include <string>
 #include <algorithm>
 #include <cstdio>
 
@@ -165,7 +166,7 @@ void RegisterDummy(const DummyOptions &options) {
     game.features.push_back({"dummy_replay_any", "Dummy", "Replay any slot",
                              "Player 2 does what was recorded, over and over, each time from a slot picked at random.", kFeatureExclusive});
     game.features.push_back({"dummy_slot", "Dummy", "Recording slot", "Which of three recordings Record makes and Replay plays.", 0,
-                             {"1", "2", "3"}});
+                             {"1", "2", "3", "4", "5", "6", "7", "8"}});
     game.features.push_back({"dummy_record_start", "Dummy", "Recording starts",
                              "When Record begins to keep what player 1 does: at once, or after counting down one or three "
                              "seconds, in which player 1's controls already work player 2 (to put it where the recording "
@@ -177,6 +178,16 @@ void RegisterDummy(const DummyOptions &options) {
                              "that wait kept (for an answer that waits, or a timing). The standing about after the last press "
                              "is never kept.",
                              0, {"At the first press", "As recorded"}});
+    // solo: as Fightcade's training script has them
+    game.features.push_back({"dummy_super_jump", "Dummy", "Super jumps", "Player 2 jumps high on the spot, again and again.", kFeatureExclusive});
+    game.features.push_back({"dummy_replay_order", "Dummy", "Slots in order", "Replay any slot: one after the other instead of at random."});
+    game.features.push_back({"dummy_replay_wait", "Dummy", "Waits between replays", "", 0, {"A second", "Not at all", "Three seconds", "At random"}});
+    game.features.push_back({"dummy_answer_wait", "Dummy", "Waits before its answer", "", 0, {"Not at all", "5 steps", "10 steps", "20 steps", "At random"}});
+    game.features.push_back({"dummy_answer_strength", "Dummy", "Its answer's button", "", 0, {"Heavy", "Light", "Medium", "EX"}});
+    static const char *const kOften[] = {"dummy_often_1", "dummy_often_2", "dummy_often_3", "dummy_often_4", "dummy_often_5", "dummy_often_6", "dummy_often_7", "dummy_often_8"};
+    for (const char *one : kOften) {
+        game.features.push_back({one, "Dummy", "How often this slot", "", 0, {"As the others", "Twice as often", "Four times as often", "Never"}});
+    }
     game.features.push_back({"dummy_guard", "Dummy", "Guards",
                              "Player 2 guards player 1's attacks, standing or crouching as each needs: always; only for a moment "
                              "after being hit (to see whether a combo really is one); or one attack in two, at random.",
@@ -258,7 +269,9 @@ size_t Dummy::Length(int slot) const {
     return m_recordings[std::clamp(slot, 0, kSlots - 1)].size();
 }
 Dummy::Recordings Dummy::Made() const {
-    return {m_recordings[0], m_recordings[1], m_recordings[2]};
+    Recordings made;
+    std::copy(std::begin(m_recordings), std::end(m_recordings), made.begin());
+    return made;
 }
 void Dummy::SetMade(const Recordings &made) {
     for (size_t n = 0; n < made.size(); n++) {
@@ -271,16 +284,31 @@ void Dummy::SetMade(const Recordings &made) {
     }
 }
 
+int Dummy::Pause() {
+    const int wait = FeatureValue("dummy_replay_wait");
+    return wait == 1 ? 0 : wait == 2 ? 180 : wait == 3 ? 10 + static_cast<int>(Random() % 170u) : kReplayPause;
+}
+
 bool Dummy::StartReplay(bool any) {
+    const int last = m_g.replaySlot;
     m_g.replaySlot = std::clamp(FeatureValue("dummy_slot"), 0, kSlots - 1);
     if (any) {
-        int filled[kSlots], count = 0;
+        int filled[kSlots * 4], count = 0;
+        const bool order = FeatureOn("dummy_replay_order");
         for (int n = 0; n < kSlots; n++) {
-            if (!m_recordings[n].empty()) {
+            static constexpr int kTimes[] = {1, 2, 4, 0};
+            const int often = kTimes[std::clamp(FeatureValue(("dummy_often_" + std::to_string(n + 1)).c_str()), 0, 3)];
+            for (int k = 0; k < (order ? std::min(often, 1) : often) && !m_recordings[n].empty(); k++) {
                 filled[count++] = n;
             }
         }
-        if (count) {
+        if (count && order) { // (the next one after the last played)
+            int next = filled[0];
+            for (int k = count - 1; k >= 0; k--) {
+                next = filled[k] > last ? filled[k] : next;
+            }
+            m_g.replaySlot = next;
+        } else if (count) {
             m_g.replaySlot = filled[Random() % static_cast<uint32_t>(count)];
         }
     }
@@ -338,10 +366,10 @@ void Dummy::BeforeFrame(uint16_t &one, uint16_t &two, const DummyView &view) {
     const uint16_t keep = two & ~kHeld;
     if (static const bool told = getenv("SOLO_RECORDS") != nullptr; told) { // (testing: what the partner is doing, as it changes)
         static int last = -1;
-        const int now = static_cast<int>(view.doing) + 100 * (m_g.reversal ? 2 : m_g.replaying ? 1 : 0) + 1000 * (record ? 1 : 0);
+        const int now = static_cast<int>(view.doing) + 100 * (m_g.reversal ? 2 : m_g.replaying ? 1 : 0) + 1000 * (record ? 1 : 0) + 10000 * m_g.replaySlot;
         if (now != last) {
-            fprintf(stderr, "partner: doing %d%s%s at %d, slots %zu %zu %zu\n", static_cast<int>(view.doing), record ? " RECORDED" : "",
-                    m_g.reversal ? " ANSWERS" : m_g.replaying ? " PLAYS" : "", m_g.replayAt, m_recordings[0].size(), m_recordings[1].size(), m_recordings[2].size());
+            fprintf(stderr, "partner: doing %d%s%s slot %d at %d, slots %zu %zu %zu\n", static_cast<int>(view.doing), record ? " RECORDED" : "",
+                    m_g.reversal ? " ANSWERS" : m_g.replaying ? " PLAYS" : "", m_g.replaySlot + 1, m_g.replayAt, m_recordings[0].size(), m_recordings[1].size(), m_recordings[2].size());
             last = now;
         }
     }
@@ -387,7 +415,7 @@ void Dummy::BeforeFrame(uint16_t &one, uint16_t &two, const DummyView &view) {
         if (++m_g.replayAt >= recording.size()) {
             m_g.reversal = false;
             m_g.replayAt = First(recording);
-            m_g.replayPause = kReplayPause;
+            m_g.replayPause = Pause();
         }
     } else if (replay) {
         const std::vector<uint16_t> &recording = m_recordings[m_g.replaySlot];
@@ -401,11 +429,13 @@ void Dummy::BeforeFrame(uint16_t &one, uint16_t &two, const DummyView &view) {
             busy = true;
             if (++m_g.replayAt >= recording.size()) {
                 StartReplay(replayAny);
-                m_g.replayPause = kReplayPause;
+                m_g.replayPause = Pause();
             }
         }
     } else if (FeatureOn("dummy_crouch")) {
         held = kStickDown;
+    } else if (FeatureOn("dummy_super_jump")) { // (down, then up: a tap down just before is what makes it a high one)
+        held = m_springs++ % 8 < 3 ? kStickDown : kStickUp;
     } else if (FeatureOn("dummy_jump")) {
         held = kStickUp;
     } else if (FeatureOn("dummy_stand")) {
@@ -416,7 +446,8 @@ void Dummy::BeforeFrame(uint16_t &one, uint16_t &two, const DummyView &view) {
     // crouching as the attack needs. (Holding away all the time would walk it into the corner.)
     // (1 always, 2 after the first hit, 3 at random; the hit confirm drill: at random, whatever is chosen)
     const int guard = FeatureOn("hit_confirm_drill") ? 3 : FeatureValue("dummy_guard");
-    const bool inRange = guard && !busy && view.attackInRange;
+    const bool inRange = guard && !busy && (view.attackInRange || doing == Doing::GuardStun); // (solo: and for as long as it guards: a kick chained out of another reads as
+                                                                                              // the first one's recovery, and the guard was let go just before it hit)
     if (inRange && !m_g.inRange) {
         m_g.guardThis = guard == 1 || (guard == 2 && view.sinceHit < kGuardAfterHit) || (guard == 3 && (Random() & 0x100));
     }
@@ -482,6 +513,9 @@ bool Dummy::Answers(uint16_t &held, Doing doing, uint16_t towards, uint16_t away
         if (!m_reeled) {
             m_answerAt = -1;
             m_answers = !FeatureOn("dummy_reversal_random") || (Random() & 0x100);
+            static constexpr int kWaits[] = {0, 5, 10, 20};
+            const int wait = FeatureValue("dummy_answer_wait");
+            m_answerWait = wait == 4 ? static_cast<int>(Random() % 31u) : kWaits[std::clamp(wait, 0, 3)];
         }
         m_reeled = true;
         if (m_answerAt < 0 || in < 0 || in > static_cast<int>(m_answer.size())) {
@@ -490,6 +524,10 @@ bool Dummy::Answers(uint16_t &held, Doing doing, uint16_t towards, uint16_t away
     }
     m_reeledAs = reeling ? doing : m_reeledAs;
     const bool wanted = m_answers && (after & (m_reeledAs == Doing::GuardStun ? 1 : 2));
+    if (m_answerWait > 0 && wanted && m_reeled) { // (later on purpose: from when it can move)
+        m_answerWait -= !reeling && doing == Doing::Free;
+        return false;
+    }
     if (m_answerAt < 0 && wanted && m_reeled && (reeling ? in >= 0 : doing == Doing::Free)) {
         size_t press = 0;
         std::vector<uint16_t> now = g_options.answer(which, towards, away, press);
@@ -514,8 +552,8 @@ bool Dummy::Answers(uint16_t &held, Doing doing, uint16_t towards, uint16_t away
 void Dummy::Serialize(Archive &ar) {
     ar.Mark(0x44554D59);
     ar.Pod(m_g);
-    for (auto &recording : m_recordings) {
-        ar.Vec(recording);
+    for (int n = 0; n < (ar.version == 0 || ar.version >= 9 ? kSlots : 3); n++) { // (three before 2026-12-30)
+        ar.Vec(m_recordings[n]);
     }
     if (ar.version == 0 || ar.version >= 7) { // (a save state from before has none)
         ar.Pod(m_countdown);

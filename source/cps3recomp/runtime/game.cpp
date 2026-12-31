@@ -158,6 +158,13 @@ int FeatureValue(const char *name) {
     if (it == g_on.end() || it->second == 0) {
         return 0;
     }
+    if (g_solo.trialOn && g_solo.trialOn()) { // (a trial sets everything up itself: what practice was set to, and what changes a fight, waits)
+        static const std::set<std::string> kKept = {"input_display", "hit_boxes", "rewind", "solo_speed"};
+        static const std::set<std::string> kFun = {"full_gauge", "full_gauge_2", "no_damage", "no_damage_2", "no_stun", "no_stun_2", "one_hit", "infinite_time", "solo_tempo", "health_refill"};
+        if (kFun.count(it->first) || (g_aids.count(it->first) && !kKept.count(it->first))) {
+            return 0;
+        }
+    }
     // (a training aid, outside a training session: off)
     if (TheGame().inTraining && g_aids.count(it->first) && !TheGame().inTraining()) {
         // (... but for those that only show things, while a replay is watched)

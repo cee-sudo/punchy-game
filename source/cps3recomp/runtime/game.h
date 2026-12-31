@@ -325,7 +325,19 @@ struct SoloWinner {
     std::string words[2];        // the two lines they say
     int page = 0, frame = 0;     // frames since it came; the game's, counted
 };
+struct SoloTrial { // (a trial, for the menus: games/sfiii3/src/solo_trials.cpp)
+    const char *me = "";  // the fighter's key (solo_moves.inc)
+    int kind = 0;         // 0 combo, 1 parry, 2 hit confirm, 3 anti-air, 4 punish
+    const char *name = "", *help = "";
+    int often = 0;        // how many in a row clear it
+    bool cleared = false;
+};
 struct Solo {
+    void (*trial)(Machine &) = nullptr;        // the trial chosen (the feature solo_trial), from the menus
+    bool (*trialOn)() = nullptr;               // ... one is on
+    void (*trialShow)() = nullptr;             // ... done once by the game, to watch
+    int (*trialNext)() = nullptr;              // ... the one to go on with: itself until it is cleared, then the one after it
+    bool (*trialAt)(int which, SoloTrial &) = nullptr; // each of them (false: no such)
     std::string recordings;                    // practice: the file the partner's recordings are kept in
     std::string portraits;                     // the file of portraits made from the player's game (--make-portraits)
     bool (*selectScreen)(const SoloSelect &, uint32_t *, int, int) = nullptr; // all of character select
@@ -340,6 +352,7 @@ struct Solo {
     void (*recordBegin)() = nullptr;           // practice: the player plays the partner, and it is recorded (fight/session.h)
     void (*recordEnd)() = nullptr;             // ... done, if one was being made
     size_t (*recorded)(int slot) = nullptr;    // ... how many frames a slot holds
+    void (*recordClear)(int slot) = nullptr;    // ... emptied (-1: all of them)
     std::string (*answerName)(int which) = nullptr; // practice: what the partner can answer with (dummy_answer from 1; "": not this fighter)
     void (*keepRecordings)(const std::function<void()> &) = nullptr; // does it with the recordings left as they are
     bool (*sparringOn)() = nullptr;            // ... one is on

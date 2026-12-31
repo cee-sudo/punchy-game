@@ -38,8 +38,8 @@ private:
 
 class SoloMenu {
 public:
-    enum class Page { Main, Tour, Maps, Training, Sparring, Practice, Options, Pause, Partner, Recording, Answers, Levels, Screen, Moves, Again, Continue, Confirm, Buttons, Directions, Advanced, Picture, Colour, FightScreen, Sound, Tools, Machine, Fun };
-    enum class Do { None, Close, GoOn, Arcade, Training, Sparring, Restart, StartOver, Record, Select, Title, Quit, FullScreen };
+    enum class Page { Main, Tour, Maps, Training, Sparring, Practice, Trials, Options, Pause, Partner, Recording, Answers, Levels, Screen, Moves, Again, Continue, Confirm, Buttons, Directions, Advanced, Picture, Colour, FightScreen, Sound, Tools, Machine, Fun };
+    enum class Do { None, Close, GoOn, Arcade, Training, Sparring, Trial, TrialShow, ClearSlot, Restart, StartOver, Record, Select, Title, Quit, FullScreen };
     enum class Blip { None, Move, Choose, Back };
 
     void Open(Page page);

@@ -75,7 +75,7 @@ public:
     std::vector<Heard> TakeSounds() { // (since the last time)
         return std::exchange(m_said, {});
     }
-    enum class Page { Main, Tour, Training, Sparring, Practice, Options, Quit, Arcade, Buttons, Directions, Advanced, Picture, Colour, FightScreen, Sound, Tools, Machine, Fun };
+    enum class Page { Main, Tour, Training, Sparring, Practice, Trials, Options, Quit, Arcade, Buttons, Directions, Advanced, Picture, Colour, FightScreen, Sound, Tools, Machine, Fun };
     static constexpr bool UnderOptions(Page p) { // (the pages reached from Options, its cog beside them)
         return p >= Page::Buttons;
     }

@@ -32,7 +32,7 @@ constexpr Rgb kPaper{238, 234, 224}, kInk{18, 18, 20}, kHot{255, 106, 0}, kGrid{
 constexpr int kBeat = 120, kReach = 44; // (one pulse: a bar of the music, or without it so many ticks; how far the grey dots go)
 constexpr double kLean = .5; // (every slanted edge: one dot aside for two up, so that its steps are all alike: "make this line of pixels no broken", the user, 2026-12-28)
 constexpr double kTilt = 22 * kPi / 180;
-constexpr const char *kVersion = "VER 0.5.7";
+constexpr const char *kVersion = "VER 0.5.8";
 
 double Clamp(double x) {
     return std::clamp(x, 0.0, 1.0);
@@ -972,13 +972,13 @@ void Show::Go(Page page, int button) {
     static constexpr const char *kDeeper[] = {"PICTURE", "COLOR", "FIGHT SCREEN", "SOUND", "PRACTICE TOOLS", "ARCADE MACHINE", "FOR FUN"}; // (Page::Picture on)
     const double now = static_cast<double>(m_now);
     const bool toured = m_touring;
-    const Page scene = page == Page::Sparring || page == Page::Practice ? Page::Training : UnderOptions(page) || (page == Page::Quit && m_scene == Page::Options) ? Page::Options : page;
+    const Page scene = page == Page::Sparring || page == Page::Practice || page == Page::Trials ? Page::Training : UnderOptions(page) || (page == Page::Quit && m_scene == Page::Options) ? Page::Options : page;
     // what was there leaves
     m_old = m_rows, m_oldFrom = std::min(Since(m_rowsIn), 34.0), m_oldAt = now, m_oldRow = m_at;
     m_oldList = m_page != Page::Main && m_page != Page::Training && m_page != Page::Tour;
     m_rows.clear();
     m_oldTitle = m_title, m_oldTitleFrom = Quick(Since(m_headIn) / 24), m_headOut = now;
-    m_title = page == Page::Main || page == Page::Arcade ? "" : page == Page::Tour ? "STAGE" : page == Page::Quit ? "GAME" : page == Page::Options ? "OPTIONS" : page == Page::Buttons ? "BUTTONS" : page == Page::Directions ? "DIRECTIONS" : page == Page::Advanced ? "ADVANCED" : UnderOptions(page) ? kDeeper[static_cast<size_t>(page) - static_cast<size_t>(Page::Picture)] : page == Page::Training ? "TRAINING" : page == Page::Sparring ? "SPARRING" : "PRACTICE";
+    m_title = page == Page::Main || page == Page::Arcade ? "" : page == Page::Tour ? "STAGE" : page == Page::Quit ? "GAME" : page == Page::Options ? "OPTIONS" : page == Page::Buttons ? "BUTTONS" : page == Page::Directions ? "DIRECTIONS" : page == Page::Advanced ? "ADVANCED" : UnderOptions(page) ? kDeeper[static_cast<size_t>(page) - static_cast<size_t>(Page::Picture)] : page == Page::Training ? "TRAINING" : page == Page::Sparring ? "SPARRING" : page == Page::Trials ? "TRIALS" : "PRACTICE";
     if (m_page == Page::Training) {
         m_barsOut = now, m_barsHot = scene == Page::Training ? button : -1;
     }
@@ -1002,7 +1002,7 @@ void Show::Go(Page page, int button) {
         m_button = button;
         wait = button >= 0 ? 24 : 0;
         m_off = false;
-    } else if (page == Page::Sparring || page == Page::Practice) {
+    } else if (page == Page::Sparring || page == Page::Practice || page == Page::Trials) {
         wait = 24;
     }
     if (page == Page::Tour && m_scene == Page::Main && wait > 0 && m_music >= 0) { // (it blinks a little shorter or longer, so that the first country's blip falls on a beat: four to a bar)
@@ -1056,7 +1056,7 @@ void Show::Rows(std::vector<Line> rows, int at) {
     int &chosen = m_page == Page::Main ? m_mainAt : m_at, &was = m_page == Page::Main ? m_mainWas : m_was;
     double &moved = m_page == Page::Main ? m_mainMoved : m_moved;
     if (m_newPage) {
-        if (m_page == Page::Options || UnderOptions(m_page) || m_page == Page::Sparring || m_page == Page::Practice || m_page == Page::Quit) {
+        if (m_page == Page::Options || UnderOptions(m_page) || m_page == Page::Sparring || m_page == Page::Practice || m_page == Page::Trials || m_page == Page::Quit) {
             Wait(m_rowsIn + 3 * static_cast<double>(rows.size() - 1) + 16, true);
         }
         was = m_page == Page::Main ? was : -1;
@@ -1420,7 +1420,7 @@ void Show::Head() { // (a page's title comes in from the left, the last one's go
     put(m_oldTitle, std::max(0.0, m_oldTitleFrom) * (1 - Since(m_headOut) / 8));
     put(m_title, Quick(Since(m_headIn) / 24));
 }
-void Show::Choice() { // (Training's two bars, like the main menu's)
+void Show::Choice() { // (Training's bars, like the main menu's)
     const Paper p{m_px.data()};
     const bool out = m_barsOut > m_barsIn - 40 && m_page != Page::Training;
     if (m_page != Page::Training && !out) {
@@ -1430,9 +1430,9 @@ void Show::Choice() { // (Training's two bars, like the main menu's)
     if (go >= 1) {
         return;
     }
-    static constexpr const char *kNames[] = {"SPARRING", "PRACTICE"};
+    static constexpr const char *kNames[] = {"SPARRING", "PRACTICE", "TRIALS"};
     const int at = m_page == Page::Training ? m_at : m_barsHot;
-    for (int i = 0; i < 2; i++) {
+    for (int i = 0; i < 3; i++) {
         const double k = Quick((Since(m_barsIn) - i * 4) / 18), s = Quick(Since(m_moved) / 7), left = i == at ? (m_page == Page::Training ? s : 1) : i == m_was && m_page == Page::Training ? 1 - s : 0;
         const bool hot = i == m_barsHot && (Since(m_blinkEnd) >= 0 || static_cast<int>(m_now - (m_blinkEnd - 24)) / 4 % 2 == 0);
         const double away = (1 - k) * 170 + go * 190;

@@ -1004,6 +1004,9 @@ int ColourOf(int p) { // (who chose or was chosen, by the game's number)
     return true;
 }();
 void SteerSelect(Machine &m) {
+    if (g_solo.trialOn && g_solo.trialOn()) { // (a trial takes its two fighters itself, unseen)
+        return;
+    }
     SteerRivals(m);
     static constexpr const char *kLast[2] = {"solo_last_me", "solo_last_them"};
     const bool off = g_solo.portraitDrawn != nullptr; // (the portraits are taken by the game's own cursor)

@@ -1,14 +1,10 @@
-0.5.7
-Rematch starts a new match again, instead of reopening the menu
-Practice: record your partner, then play against the recording
-Practice: your partner answers your hits with any move you pick
-Practice: your partner can red parry and get up quickly
-Practice: set health, super and stun, and start over in either corner
-Practice: see how far your moves reach, your charge, and how your partner blocked
-Practice: hit boxes no longer go missing
+0.5.8
+Trials: the first 19 are in, all for Ryu. Combos, parries, hit confirms, anti-airs and punishes
+Practice: your partner blocks and red parries whole combos, not only the first hit
+Practice: many more answers for your partner: charge moves, air moves, sweeps, dashes and jumps
+Practice: eight recordings instead of three, played in order or at random
 # Unfinished
 Sparring: bots from Fightcade replays, meant to play like their characters
-Practice: everything Fightcade's training script does, and more
 Trials: pick one thing to learn, like a combo or a parry, and everything is built around it
 World Tour: inspired by the one in Alpha 3, with stages rebuilt in 3D. New York is the only one so far
 Knowledge base: tips from the wiki, guides and real matches, right where you need them

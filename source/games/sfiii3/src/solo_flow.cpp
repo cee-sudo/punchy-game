@@ -25,6 +25,7 @@ const char *FighterName(int player); // battle.cpp
 void SoloMix(Machine &m, std::vector<int16_t> &out); // solo_mix.cpp
 double SoloSongGain(int song);
 void RegisterSoloMix(Game &game);
+void RegisterSoloTrials(Game &game);
 void RegisterSparring(Game &game); // solo_sparring.cpp
 void StartSparring(Machine &m);
 void StopSparring();
@@ -350,12 +351,14 @@ void RegisterSolo(Game &game) {
         game.features.push_back({colours[static_cast<size_t>(who)].c_str(), "Game", "Last color", "The fighter's color last time.", 0, {"1", "2", "3", "4", "5", "6", "7"}});
     }
     RegisterSoloMix(game);
+    RegisterSoloTrials(game);
     RegisterSparring(game);
     g_solo.sparring = StartSpar;
     g_solo.sparringOn = SparringOn;
     g_solo.recordBegin = session::RecordBegin;
     g_solo.recordEnd = session::RecordEnd;
     g_solo.recorded = session::Recorded;
+    g_solo.recordClear = session::RecordClear;
     g_solo.keepRecordings = session::KeepingRecordings;
     g_solo.sparringOver = SparringOver;
     g_solo.sparringWords = WatchWords;

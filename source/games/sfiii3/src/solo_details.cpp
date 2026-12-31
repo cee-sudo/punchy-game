@@ -122,7 +122,7 @@ void DetailsHud(std::vector<HudLine> &lines, std::vector<HudBox> &boxes) {
         static fight::Doing was = fight::Doing::Free;
         const fight::Doing now = session::Now(1);
         if (now == fight::Doing::GuardStun && was != now) {
-            blocked = Word(other + sfiii3::kY) > 0 ? 2 : (m->players[1] & kDown) ? 1 : 0, shown = 120;
+            blocked = (m->players[1] & kDown) ? 1 : 0, shown = 120; // (never in the air: the game has no guard there)
             if (getenv("SOLO_RECORDS")) {
                 fprintf(stderr, "\ndetail: blocked %d, kind %d, which %d\n", blocked, Ram8(other + sfiii3::kBlocking), Ram16(other + sfiii3::kWhich));
             }
@@ -130,7 +130,7 @@ void DetailsHud(std::vector<HudLine> &lines, std::vector<HudBox> &boxes) {
         was = now;
         if (shown > 0) {
             shown--;
-            lines.push_back({0.97f, 0.30f, 1, blocked == 2 ? "BLOCKED IN THE AIR" : blocked ? "BLOCKED CROUCHING" : "BLOCKED STANDING", 120, 200, 255});
+            lines.push_back({0.97f, 0.30f, 1, blocked ? "BLOCKED CROUCHING" : "BLOCKED STANDING", 120, 200, 255});
         }
         const int air = AirLeft();
         if (static const bool told = getenv("SOLO_RECORDS") != nullptr; told && air) {
@@ -155,15 +155,43 @@ void DetailsHud(std::vector<HudLine> &lines, std::vector<HudBox> &boxes) {
             const bool right = r.right;
             boxes.push_back({right ? px : px - r.far, py + 2, r.far, 2, 255, 120, 0, 255});
             boxes.push_back({right ? px + r.far - 1 : px - r.far, py - 4, 2, 8, 255, 120, 0, 255});
+        } else {
+            char text[32];
+            snprintf(text, sizeof(text), "APART %d", std::abs(Word(other + sfiii3::kX) - Word(me + sfiii3::kX)));
+            lines.push_back({0.5f, 0.30f, 0, text});
+        }
+    }
+    if (FeatureOn("bar_numbers")) { // (health out of 160; the bars full, and how far the next one is)
+        for (int p = 0; p < 2; p++) {
+            const int life = static_cast<int8_t>(Ram8(sfiii3::kPlayer[p] + sfiii3::kLife)), full = Ram8(sfiii3::kMaxGauge[p]);
+            char text[48];
+            snprintf(text, sizeof(text), "HEALTH %d", std::max(static_cast<int>(static_cast<uint8_t>(life)) > 160 ? 0 : static_cast<int>(static_cast<uint8_t>(life)), 0));
+            lines.push_back({p ? 0.97f : 0.03f, 0.23f, p ? 1 : -1, text});
+            snprintf(text, sizeof(text), "SUPER %d OF %d  %d/%d", Ram8(sfiii3::kMeterCount[p]), Ram8(sfiii3::kMaxMeterCount[p]), Ram8(sfiii3::kGauge[p]), full);
+            lines.push_back({p ? 0.97f : 0.03f, 0.87f, p ? 1 : -1, text});
+        }
+    }
+    if (FeatureOn("charge_readout") && Ram16(me + 0x3C0) == 16) { // (Chun-Li's kicks: five presses of one button bring them; what the game has counted, and how long it keeps that. Addresses: Grouflon's script)
+        const int left = Ram8(0x020259F3);
+        const int counts[3] = {Ram8(0x02025A03), Ram8(0x02025A05), Ram8(0x02025A07)};
+        const char *names[3] = {"LK", "MK", "HK"};
+        for (int k = 0; k < 3; k++) {
+            if (counts[k] > 0 && counts[k] < 32) {
+                char text[32];
+                snprintf(text, sizeof(text), "%s %d  RESETS IN %d", names[k], counts[k], left);
+                lines.push_back({0.03f, 0.62f + 0.055f * static_cast<float>(k), -1, text});
+            }
         }
     }
     if (FeatureOn("charge_readout")) {
         const int who = Ram16(me + 0x3C0);
+        static int over[2] = {};
+        int which = 0;
         for (const Charge &c : kCharges) {
             if (c.who != who) {
                 continue;
             }
-            float y = 0.80f;
+            float y = FeatureOn("bar_numbers") ? 0.74f : 0.80f; // (over the numbers)
             for (const auto &[name, at] : {std::pair{"BACK", c.back}, std::pair{"DOWN", c.down}}) {
                 if (!at) {
                     continue;
@@ -171,11 +199,18 @@ void DetailsHud(std::vector<HudLine> &lines, std::vector<HudBox> &boxes) {
                 const int left = Ram8(at);
                 const bool ready = left == 0 || left > kFull;
                 const int done = ready ? kFull : kFull - left;
+                int &more = over[which++]; // (held on past ready)
+                more = ready ? std::min(more + 1, 999) : 0;
                 lines.push_back({0.03f, y, -1, name, static_cast<uint8_t>(ready ? 96 : 255), static_cast<uint8_t>(ready ? 230 : 255), static_cast<uint8_t>(ready ? 120 : 255)});
                 const int x = static_cast<int>(0.03f * static_cast<float>(m->PictureWidth())) + 34, top = static_cast<int>(y * Video::kHeight) + 1;
                 boxes.push_back({x, top, kFull + 2, 7, 20, 20, 22, 255});
                 if (done) {
                     boxes.push_back({x + 1, top + 1, done, 5, static_cast<uint8_t>(ready ? 96 : 255), static_cast<uint8_t>(ready ? 230 : 150), static_cast<uint8_t>(ready ? 120 : 40), 255});
+                }
+                if (ready) {
+                    char text[16];
+                    snprintf(text, sizeof(text), "+%d", more);
+                    lines.push_back({static_cast<float>(x + kFull + 6) / static_cast<float>(m->PictureWidth()), y, -1, text, 96, 230, 120});
                 }
                 y += 0.055f;
             }

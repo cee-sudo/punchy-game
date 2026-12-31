@@ -296,7 +296,7 @@ public:
     }
     // solo: a recording begun in the slot chosen, whatever was going on; ended (its end trimmed); how many frames a slot holds; and all
     // of them kept over a state put back (a saved spot, rewind: they would be the older ones again)
-    using Recordings = std::array<std::vector<uint16_t>, 3>;
+    using Recordings = std::array<std::vector<uint16_t>, 8>;
     void Begin();
     void End();
     size_t Length(int slot) const;
@@ -308,7 +308,7 @@ public:
         return percent >= 100 || (percent > 0 && static_cast<int>(Random() % 100u) < percent);
     }
 
-    static constexpr int kSlots = 3;
+    static constexpr int kSlots = 8; // (solo: three until 2026-12-30; Fightcade's training script has eight)
     static constexpr size_t kRecordingMost = 20 * 60;
     static constexpr int kReplayPause = 60;
     static constexpr int kGuardAfterHit = 90;
@@ -331,7 +331,7 @@ private:
     std::vector<uint16_t> m_recordings[kSlots];
     // solo: the answer by a move's name being done (at, -1: none), whether this reeling gets one, and whether that was decided
     std::vector<uint16_t> m_answer;
-    int m_answerAt = -1;
+    int m_answerAt = -1, m_answerWait = 0, m_springs = 0;
     bool m_answers = false, m_reeled = false;
     Doing m_reeledAs = Doing::Free;
     bool Answers(uint16_t &held, Doing doing, uint16_t towards, uint16_t away);
@@ -340,6 +340,7 @@ private:
     uint32_t Random();
     std::vector<uint16_t> &Slot();
     bool StartReplay(bool any);
+    int Pause(); // solo: how long it waits before playing a recording again (dummy_replay_wait)
     uint16_t Turned(uint16_t held, bool onRight) const;
 };
 

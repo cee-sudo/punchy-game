@@ -12,6 +12,7 @@ def rows(m):                                           # (a picture as lines of 
     return ["".join(".#o"[v] for v in r) for r in a]
 def sprite(name, m): r = rows(m); o.append(f'    {{"{name}", {m.width}, {m.height}, "' + '"\n     "'.join(r) + '"},')
 tall.T["?"] = [tall.c, tall.f, tall.o, ".....###", "....####", "...####.", "...###..", "...###..", "........", "........", "...###..", "...###.."]
+tall.T["+"] = ["........", "........", "........", "...##...", "...##...", ".######.", ".######.", "...##...", "...##...", "........", "........", "........"]
 o.append("constexpr Sprite kTall[] = { // (the menu's letters, 12 dots tall)")
 for c, r in sorted(tall.T.items()):
     if c != " ": o.append(f'    {{"{c}", {len(r[0])}, 12, "' + "".join(r) + '"},')
@@ -23,7 +24,7 @@ for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,'!?:-()%/+":
     m = parts.tiny(c); b = m.getbbox()
     if b: m = m.crop((0, 0, b[2], 8)); o.append(f'    {{"{c}", {m.width}, 8, "' + "".join(rows(m)) + '"},')
 o.append("};\nconstexpr Sprite kTitles[] = {"); sprite("TAPE", menu.TAPE); sprite("STAGE", menu.TITLE)
-for a, b in (("CHANGE YOUR", "OPTIONS"), ("SELECT YOUR", "TRAINING"), ("SET UP YOUR", "SPARRING"), ("SET UP YOUR", "PRACTICE"), ("CLOSE THE", "GAME"), ("SET YOUR", "BUTTONS"), ("SET YOUR", "DIRECTIONS"), ("SET IT UP", "ADVANCED"), ("SET UP THE", "PICTURE"), ("SET UP THE", "COLOR"), ("SET UP THE", "FIGHT SCREEN"), ("SET UP THE", "SOUND"), ("SET UP YOUR", "PRACTICE TOOLS"), ("SET UP THE", "ARCADE MACHINE"), ("THIS ONE IS", "FOR FUN"), ("THE FIGHT IS", "PAUSED"), ("HOW TO DO THE", "MOVES"), ("SET UP YOUR", "PARTNER"), ("MAKE A", "RECORDING"), ("YOUR PARTNER", "ANSWERS"), ("HEALTH AND", "SUPER"), ("THE MATCH IS", "OVER"), ("TRY IT", "AGAIN"), ("ARE YOU", "SURE")): sprite(b, parts.title(a, b))
+for a, b in (("CHANGE YOUR", "OPTIONS"), ("SELECT YOUR", "TRAINING"), ("SET UP YOUR", "SPARRING"), ("SET UP YOUR", "PRACTICE"), ("TAKE ON THE", "TRIALS"), ("CLOSE THE", "GAME"), ("SET YOUR", "BUTTONS"), ("SET YOUR", "DIRECTIONS"), ("SET IT UP", "ADVANCED"), ("SET UP THE", "PICTURE"), ("SET UP THE", "COLOR"), ("SET UP THE", "FIGHT SCREEN"), ("SET UP THE", "SOUND"), ("SET UP YOUR", "PRACTICE TOOLS"), ("SET UP THE", "ARCADE MACHINE"), ("THIS ONE IS", "FOR FUN"), ("THE FIGHT IS", "PAUSED"), ("HOW TO DO THE", "MOVES"), ("SET UP YOUR", "PARTNER"), ("MAKE A", "RECORDING"), ("YOUR PARTNER", "ANSWERS"), ("HEALTH AND", "SUPER"), ("THE MATCH IS", "OVER"), ("TRY IT", "AGAIN"), ("ARE YOU", "SURE")): sprite(b, parts.title(a, b))
 o.append("};\nconstexpr Sprite kBig[] = { // (names and the banners at character select)")
 for n in "RYU KEN CHUN-LI ALEX YUN YANG MAKOTO DUDLEY IBUKI ELENA AKUMA URIEN SEAN HUGO NECRO Q ORO REMY TWELVE GILL".split() + ["SHIN AKUMA", "FIGHTER", "COLOR", "SUPER ART", "OPPONENT", "PARTNER", "FIRST STAGE", "NEXT STAGE", "BONUS STAGE", "FINAL STAGE", "RANDOM", "WINNER"]: sprite(n, parts.big(n))
 sprite("VS", parts.logo.dots(parts.logo.line("VS", 44, 15, 8, 14, {k: round(v * 2.1) for k, v in parts.BIG.items()}, 1, 7))); [sprite("GRADE " + g, parts.logo.dots(parts.logo.line(g, 44, 14, 8, 14, {k: round(v * 2) for k, v in parts.BIG.items()}, 1, 7))) for g in "GFEDCBAS"]; sprite("SELECT YOUR", parts.small("SELECT YOUR", 92)); sprite("SELECT THEIR", parts.small("SELECT THEIR", 98)); o.append("};\nconstexpr Sprite kCogs[] = {")

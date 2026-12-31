@@ -17,6 +17,8 @@
 #include "system.h"
 
 #include <algorithm>
+#include <set>
+#include <map>
 #include <cstdio>
 #include <cstdlib>
 #include <vector>
@@ -26,6 +28,9 @@ namespace cps3recomp {
 // (scenario.cpp: a scenario is told the parries and the hits, and has its lines of the readout)
 void ScenarioParried(int p);
 void ScenarioStruck(int p);
+void TrialParried(int p); // (solo_trials.cpp)
+void TrialStruck(int p);
+void TrialsHud(std::vector<HudLine> &lines);
 void ScenarioHud(std::vector<HudLine> &lines);
 
 int WorldShift(); // widescreen.cpp
@@ -340,9 +345,11 @@ namespace {
             if (struck) {
                 parry.lastHit = g.frame;
                 ScenarioStruck(p);
+                TrialStruck(p);
             }
             if (parried) {
                 ScenarioParried(p);
+                TrialParried(p);
             }
             if (p == 0) {
                 RedParryStep(parried, guarded[0]);
@@ -377,6 +384,53 @@ namespace {
                 }
             }
         }
+    }
+
+    // solo: the red parry: every hit of a string foreseen, not only a move's first. A hit on the dummy: its freeze goes up. When each of a move's hits
+    // came, in frames of the move without the freezes, is kept the first time it is seen: parried from the next time on
+    struct String {
+        int guards = 0;          // hits guarded one after the other (dummy_red_after)
+        int into = 0, last = -1; // frames into player 1's move; the last hit of it
+        uint16_t anim = 0, cell = 0, freeze = 0, pass = 0;
+        uint32_t guardedAt = 0, tappedAt = 0;
+    } g_string;
+    std::map<uint64_t, std::set<int>> g_stringHits; // (by the character, the move and where this time round began)
+    uint64_t StringKey(uint16_t anim) {
+        return static_cast<uint64_t>(Ram16(Player(0) + 0x3C0)) << 32 | static_cast<uint32_t>(g_string.pass) << 16 | anim;
+    }
+    void RedStep() {
+        String &r = g_string;
+        const uint32_t me = Player(0), it = Player(1);
+        const uint16_t anim = Ram16(me + sfiii3::kAnimation + 2), cell = Ram16(me + sfiii3::kAnimationIndex), freeze = static_cast<uint16_t>(std::abs(static_cast<int8_t>(Ram8(it + sfiii3::kFreeze)))); // (a parry's counts up from below 0)
+        if (anim != r.anim || cell < r.cell) {
+            r.into = 0, r.last = -1, r.pass = cell; // (a move that goes over its pictures again: each time round has its own hits)
+        } else if (Ram8(me + sfiii3::kFreeze) == 0) {
+            r.into++;
+        }
+        r.anim = anim, r.cell = cell;
+        if (freeze > r.freeze && Ram16(me + sfiii3::kDoing) == 4 && !Ram8(sfiii3::kSuperFreeze[0])) {
+            g_stringHits[StringKey(anim)].insert(r.into);
+            r.last = r.into;
+            const bool guarded = Guarding(1);
+            if (guarded) {
+                r.guards = r.guardedAt && g.frame - r.guardedAt < 60 ? r.guards + 1 : 1;
+                r.guardedAt = g.frame;
+            } else if (ParryKind(1) >= 0) { // (it goes on parrying as long as the string does)
+                r.guardedAt = g.frame;
+            }
+            if (getenv("SFIII3_STEPS")) {
+                fprintf(stderr, "\nred: %s move %04X at %d, guarded %d, tapped %u ago\n", guarded ? "GUARDED" : ParryKind(1) >= 0 ? "PARRIED" : "HIT", anim, r.into, r.guards, g.frame - r.tappedAt);
+            }
+        }
+        r.freeze = freeze;
+    }
+    int RedIn() { // (frames until the move's next hit, -1: none known)
+        const auto known = g_stringHits.find(StringKey(Ram16(Player(0) + sfiii3::kAnimation + 2)));
+        if (known == g_stringHits.end() || Ram16(Player(0) + sfiii3::kDoing) != 4) {
+            return -1;
+        }
+        const auto next = known->second.upper_bound(std::max(g_string.last, g_string.into - 1));
+        return next == known->second.end() ? -1 : *next - g_string.into + std::abs(static_cast<int8_t>(Ram8(Player(0) + sfiii3::kFreeze)));
     }
 
     // After every frame: what each player did, told to the session
@@ -435,6 +489,7 @@ namespace {
             g.health[p] = health;
         }
         ReadParries(wasHit, wasGuarded);
+        RedStep();
         for (int p = 0; p < 2; p++) {
             const uint32_t base = Player(p);
             const bool idle = Idle(p);
@@ -552,6 +607,9 @@ namespace {
         if (life < sfiii3::kFullLife && Ram8(base + sfiii3::kLife) > life && Ram8(base + sfiii3::kLife) <= sfiii3::kFullLife) {
             SetRam8(base + sfiii3::kLife, static_cast<uint8_t>(life));
             g.health[p] = static_cast<uint8_t>(life);
+        }
+        if (g.timedArt[p] && FeatureOn("practice_art_time")) { // (a super art that runs for a while does not run out)
+            SetRam8(sfiii3::kGauge[p], Ram8(sfiii3::kMaxGauge[p]));
         }
         const int bars = FeatureValue(kKeepBars[p]); // (1 none, 2 one, 3 two, 4 all)
         const uint8_t most = Ram8(sfiii3::kMaxMeterCount[p]);
@@ -690,8 +748,8 @@ void TrainingBeforeFrame(Machine &m) {
     // a parry window of about 10 frames; again no sooner than 18 frames on (the best found against made-up play: 24 missed more)
     // (and "While guarding: Red parry": once it has guarded, the next hits parried as it is still guarding, a red parry)
     const int guardAction = FeatureValue("dummy_guard_action"); // (1 the red parry, 2 at random: one guarding in two)
-    const bool red = (guardAction == 1 || (guardAction == 2 && (g.guardedAt * 2654435761u) >> 31)) && g.guardedAt &&
-                     (g.guarding[1] || g.frame - g.guardedAt < 30);
+    const bool red = (guardAction == 1 || (guardAction == 2 && (g.guardedAt * 2654435761u) >> 31)) && g.guardedAt && g_string.guards > FeatureValue("dummy_red_after") &&
+                     (g.guarding[1] || g.frame - std::max(g.guardedAt, g_string.guardedAt) < 40);
     // (Parries: the share of attacks it tries for, the session's dice thrown for each as its tap comes due; the red parry
     // always)
     const int parryPercent = red ? 100 : fight::ChoicePercent(FeatureValue("dummy_parry"));
@@ -714,7 +772,17 @@ void TrainingBeforeFrame(Machine &m) {
         const bool projectile = nearest < (1 << 20) && closing > 0 && closing < 64 && nearest - 60 <= closing * 3;
         g.projectileDistance = nearest;
         static const uint32_t again = getenv("SFIII3_PARRY_AGAIN") ? static_cast<uint32_t>(atoi(getenv("SFIII3_PARRY_AGAIN"))) : 18;
-        if ((due || projectile) && (g.parryTap == 0 || g.frame - g.parryTap > again)) {
+        static const int redLead = getenv("SFIII3_RED_LEAD") ? atoi(getenv("SFIII3_RED_LEAD")) : 1; // (measured 2026-12-30: 1 parries every hit tried, 2 missed one case, 3 and 4 all)
+        if (const int in = red ? RedIn() : -1; in >= 0 && in < 30) {
+            if (in <= redLead && g.frame - g_string.tappedAt > 3) {
+                m.players[1] = g.moveLow[0] ? kDown : (onRight ? kLeft : kRight);
+                if (!RunningAhead()) {
+                    g_string.tappedAt = g.frame;
+                }
+            } else if (in <= redLead + 2) {
+                m.players[1] = 0;
+            }
+        } else if (((due && !red) || projectile) && (g.parryTap == 0 || g.frame - g.parryTap > again)) {
             // (an attack let through: the tap's time taken all the same, so that the same attack is not tried for again)
             const bool tries = session::Chance(parryPercent);
             if (tries) {
@@ -768,6 +836,7 @@ void RegisterTraining(Game &game) {
         }
         BattleHud(m, lines);
         ScenarioHud(lines);
+        TrialsHud(lines);
         ModelHud(lines, boxes);
         if (FeatureOn("hit_boxes")) {
             Boxes(boxes);
@@ -850,6 +919,9 @@ void RegisterTraining(Game &game) {
         {"practice_life_2", session::kPage, "Player 2's health", "Kept at, and filled again to.", 0, {"Full", "Half", "A quarter"}},
         {"practice_bars", session::kPage, "Player 1's super art", "Kept at so many bars.", 0, {"As it goes", "None", "One", "Two", "Full"}},
         {"practice_bars_2", session::kPage, "Player 2's super art", "Kept at so many bars.", 0, {"As it goes", "None", "One", "Two", "Full"}},
+        {"practice_art_time", session::kPage, "Super arts that run for a while", "They do not run out.", 0},
+        {"bar_numbers", session::kPage, "Numbers on the bars", "Health and the super bar as numbers.", 0},
+        {"dummy_red_after", "Dummy", "Guards before its red parry", "", 0, {"1", "2", "3", "4", "5", "6", "7", "8"}},
         {"practice_stun", session::kPage, "Player 2's stun", "How close player 2 is to being stunned.", 0, {"As it goes", "Never", "The next hit"}},
         {"gauge_refill", session::kPage, "Gauge refills", "Both players' super art gauge kept full, filled again after a super art."},
     };
@@ -875,7 +947,7 @@ void RegisterTraining(Game &game) {
         start.id = Ram16(base + sfiii3::kAnimation + 2);
         return start;
     };
-    d.ownAids = {"hit_boxes", "dummy_parry", "dummy_stun_mash", "dummy_computer", "dummy_level", "training_watch", "parry_readout", "red_parry_drill", "stun_readout", "gauge_refill", "hit_details", "reach_line", "charge_readout", "practice_life", "practice_life_2", "practice_bars", "practice_bars_2", "practice_stun"};
+    d.ownAids = {"hit_boxes", "dummy_parry", "dummy_stun_mash", "dummy_computer", "dummy_level", "training_watch", "parry_readout", "red_parry_drill", "stun_readout", "gauge_refill", "hit_details", "reach_line", "charge_readout", "bar_numbers", "practice_art_time", "dummy_red_after", "practice_life", "practice_life_2", "practice_bars", "practice_bars_2", "practice_stun"};
     // The dummy's guard: player 1's move starting or able to hit, near enough (280 across: the distance a move can hit
     // from is not known; nearer missed more, farther no fewer); standing against an attack from the air (made-up play,
     // three seeds: 25 hits taken to 43 with the toolkit's own, which crouches always)
