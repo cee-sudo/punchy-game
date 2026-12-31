@@ -38,7 +38,7 @@ private:
 
 class SoloMenu {
 public:
-    enum class Page { Main, Tour, Maps, Training, Sparring, Practice, Trials, Options, Pause, Partner, Recording, Answers, Levels, Screen, Moves, Again, Continue, Confirm, Buttons, Directions, Advanced, Picture, Colour, FightScreen, Sound, Tools, Machine, Fun };
+    enum class Page { Main, Tour, Maps, Training, Sparring, Practice, Trials, Options, Pause, Partner, Recording, Answers, Levels, Screen, Moves, Again, Continue, Confirm, Buttons, Picture, Colour, Sound, Practising, Machine, Fun };
     enum class Do { None, Close, GoOn, Arcade, Training, Sparring, Trial, TrialShow, ClearSlot, Restart, StartOver, Record, Select, Title, Quit, FullScreen };
     enum class Blip { None, Move, Choose, Back };
 
@@ -107,6 +107,7 @@ private:
         int row = 0;
     };
     std::vector<Row> Rows(Page page) const;
+    mutable int m_group = 0, m_optionGroup = 0; // (practice's pause menu and Options: which of their pages is shown, as it was left)
     void Go(Page page);
     void Back();
     void Show();                  // (the main menu's pages: what is on them now, to solo_ui.h)

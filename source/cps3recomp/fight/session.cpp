@@ -432,6 +432,7 @@ void Frame(Machine &machine) {
         Afresh(fighting);
         SetHud({});
         SetBoxes({});
+        SetBars({});
         return;
     }
     g_combos.Frame();

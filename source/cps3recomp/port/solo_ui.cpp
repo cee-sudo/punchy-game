@@ -4,6 +4,7 @@
 #include "solo_ui.h"
 #include "solo_help.inc"
 #include "solo_moves.inc"
+#include "solo_signs.h"
 
 #include "../runtime/game.h"
 
@@ -32,7 +33,7 @@ constexpr Rgb kPaper{238, 234, 224}, kInk{18, 18, 20}, kHot{255, 106, 0}, kGrid{
 constexpr int kBeat = 120, kReach = 44; // (one pulse: a bar of the music, or without it so many ticks; how far the grey dots go)
 constexpr double kLean = .5; // (every slanted edge: one dot aside for two up, so that its steps are all alike: "make this line of pixels no broken", the user, 2026-12-28)
 constexpr double kTilt = 22 * kPi / 180;
-constexpr const char *kVersion = "VER 0.5.8";
+constexpr const char *kVersion = "VER 0.5.9";
 
 double Clamp(double x) {
     return std::clamp(x, 0.0, 1.0);
@@ -969,16 +970,16 @@ void Show::Open() {
     Wait(static_cast<double>(now) + 16, true);
 }
 void Show::Go(Page page, int button) {
-    static constexpr const char *kDeeper[] = {"PICTURE", "COLOR", "FIGHT SCREEN", "SOUND", "PRACTICE TOOLS", "ARCADE MACHINE", "FOR FUN"}; // (Page::Picture on)
     const double now = static_cast<double>(m_now);
     const bool toured = m_touring;
-    const Page scene = page == Page::Sparring || page == Page::Practice || page == Page::Trials ? Page::Training : UnderOptions(page) || (page == Page::Quit && m_scene == Page::Options) ? Page::Options : page;
+    const Page scene = page == Page::Sparring || page == Page::Practice || page == Page::Trials ? Page::Training : page == Page::Quit && m_scene == Page::Options ? Page::Options : page;
     // what was there leaves
     m_old = m_rows, m_oldFrom = std::min(Since(m_rowsIn), 34.0), m_oldAt = now, m_oldRow = m_at;
     m_oldList = m_page != Page::Main && m_page != Page::Training && m_page != Page::Tour;
     m_rows.clear();
+    m_oldNamed = m_page == Page::Options;
     m_oldTitle = m_title, m_oldTitleFrom = Quick(Since(m_headIn) / 24), m_headOut = now;
-    m_title = page == Page::Main || page == Page::Arcade ? "" : page == Page::Tour ? "STAGE" : page == Page::Quit ? "GAME" : page == Page::Options ? "OPTIONS" : page == Page::Buttons ? "BUTTONS" : page == Page::Directions ? "DIRECTIONS" : page == Page::Advanced ? "ADVANCED" : UnderOptions(page) ? kDeeper[static_cast<size_t>(page) - static_cast<size_t>(Page::Picture)] : page == Page::Training ? "TRAINING" : page == Page::Sparring ? "SPARRING" : page == Page::Trials ? "TRIALS" : "PRACTICE";
+    m_title = page == Page::Main || page == Page::Arcade ? "" : page == Page::Tour ? "STAGE" : page == Page::Quit ? "GAME" : page == Page::Options ? "" : page == Page::Training ? "TRAINING" : page == Page::Sparring ? "SPARRING" : page == Page::Trials ? "DRILLS" : "PRACTICE";
     if (m_page == Page::Training) {
         m_barsOut = now, m_barsHot = scene == Page::Training ? button : -1;
     }
@@ -1056,7 +1057,7 @@ void Show::Rows(std::vector<Line> rows, int at) {
     int &chosen = m_page == Page::Main ? m_mainAt : m_at, &was = m_page == Page::Main ? m_mainWas : m_was;
     double &moved = m_page == Page::Main ? m_mainMoved : m_moved;
     if (m_newPage) {
-        if (m_page == Page::Options || UnderOptions(m_page) || m_page == Page::Sparring || m_page == Page::Practice || m_page == Page::Trials || m_page == Page::Quit) {
+        if (m_page == Page::Options || m_page == Page::Sparring || m_page == Page::Practice || m_page == Page::Trials || m_page == Page::Quit) {
             Wait(m_rowsIn + 3 * static_cast<double>(rows.size() - 1) + 16, true);
         }
         was = m_page == Page::Main ? was : -1;
@@ -1410,6 +1411,36 @@ void Show::Chrome() { // (the band of the name, the four buttons and the version
         }
     }
 }
+// The names of pages side by side: a black band along the top, all of them in the big letters, the one shown an orange block ("make the top more readable so
+// it's clearer what menu you're on", the user, 2026-12-30). on: the stick is on them; down: how far the band is in, 0 to 1
+void Names(const Paper &p, const std::vector<std::string> &names, int at, bool on, double down = 1) {
+    const int top = Round((down - 1) * 36), count = static_cast<int>(names.size());
+    if (!count) {
+        return;
+    }
+    p.Box(0, top - 40, kWide, top + 33, kInk);
+    const auto wide = [&](int gap) {
+        int all = 0;
+        for (const std::string &name : names) {
+            all += WordsWide(name, gap);
+        }
+        return all;
+    };
+    const int margin = 10, room = kWide - 2 * margin, tight = wide(2) + count * 10 > room ? 1 : 2, pad = std::clamp((room - wide(tight)) / (2 * count), 1, 14);
+    int x = margin + (room - wide(tight) - 2 * pad * count) / 2;
+    for (int i = 0; i < count; i++) {
+        const std::string &name = names[static_cast<size_t>(i)];
+        const int w = WordsWide(name, tight);
+        if (i == at) {
+            p.Plate(x, top + 8, x + w + 2 * pad - 1, top + 27, kHot);
+        }
+        Words(p, x + pad, top + 12, name, i == at ? kInk : kPaper, tight == 1 ? 0 : 999);
+        x += w + 2 * pad;
+    }
+    if (on) { // (there is more to both sides)
+        p.Triangle(2, top + 17, -1), p.Triangle(kWide - 3, top + 17, 1);
+    }
+}
 void Show::Head() { // (a page's title comes in from the left, the last one's goes out there)
     const Paper p{m_px.data()};
     const auto put = [&](const std::string &title, double k) {
@@ -1419,6 +1450,11 @@ void Show::Head() { // (a page's title comes in from the left, the last one's go
     };
     put(m_oldTitle, std::max(0.0, m_oldTitleFrom) * (1 - Since(m_headOut) / 8));
     put(m_title, Quick(Since(m_headIn) / 24));
+    if (m_page == Page::Options) {
+        Names(p, m_names, m_name, m_at == 0, Quick(Since(m_headIn) / 16));
+    } else if (m_oldNamed && Since(m_headOut) < 10) {
+        Names(p, m_names, m_name, false, 1 - Since(m_headOut) / 10);
+    }
 }
 void Show::Choice() { // (Training's bars, like the main menu's)
     const Paper p{m_px.data()};
@@ -1430,7 +1466,7 @@ void Show::Choice() { // (Training's bars, like the main menu's)
     if (go >= 1) {
         return;
     }
-    static constexpr const char *kNames[] = {"SPARRING", "PRACTICE", "TRIALS"};
+    static constexpr const char *kNames[] = {"SPARRING", "PRACTICE", "DRILLS"}; // (called trials until 2026-12-30, in the code still)
     const int at = m_page == Page::Training ? m_at : m_barsHot;
     for (int i = 0; i < 3; i++) {
         const double k = Quick((Since(m_barsIn) - i * 4) / 18), s = Quick(Since(m_moved) / 7), left = i == at ? (m_page == Page::Training ? s : 1) : i == m_was && m_page == Page::Training ? 1 - s : 0;
@@ -1447,7 +1483,7 @@ namespace {
 struct Rowed { // (how a list of rows stands and what moves on it: ticks since)
     double t = 0, moved = 99, nudged = 99, fired = 99;
     int way = 0, top = 56, step = 20, middle = 220, wide = 296, room = 96;
-    bool now = true, view = false;
+    bool now = true, view = false, dark = false; // (dark: on the fight, not on paper: light words)
 };
 void Rowing(const Paper &p, const std::vector<Line> &rows, int at, const Rowed &o) { // (the rows: the chosen one a button's black bar with its word in orange, a triangle on each side of its value)
     const bool blink = o.now && o.fired < 30 && static_cast<int>(o.fired) / 4 % 2 == 0;
@@ -1459,8 +1495,9 @@ void Rowing(const Paper &p, const std::vector<Line> &rows, int at, const Rowed &
         }
         const bool on = static_cast<int>(i) == at;
         const double left = on ? o.now ? Quick(o.moved / 6) : 1 : 0;
-        const int dx = Round(-(1 - k) * 330), y = o.top + static_cast<int>(i) * o.step, cx = o.middle + dx, nudge = on && o.now && o.nudged < 6 ? 3 * o.way : 0;
-        const Rgb c = on && blink ? kInk : on ? kHot : kInk;
+        const int dx = Round(-(1 - k) * 330), y = o.top + static_cast<int>(i) * o.step, nudge = on && o.now && o.nudged < 6 ? 3 * o.way : 0;
+        int cx = o.middle + dx;
+        const Rgb c = on && blink ? kInk : on ? kHot : o.dark ? kPaper : kInk;
         if (on) {
             p.Plate(dx, y, dx + Round(o.wide - 60 + 60 * left), y + 15, blink ? kHot : kInk);
         }
@@ -1468,7 +1505,7 @@ void Rowing(const Paper &p, const std::vector<Line> &rows, int at, const Rowed &
         int w = 0;
         if (row.level >= 0) {
             for (int b = 0; b < 10; b++) {
-                p.Box(cx - 40 + b * 8, y + 3, cx - 35 + b * 8, y + 12, b < row.level ? c : on ? Rgb{74, 72, 70} : kPale);
+                p.Box(cx - 40 + b * 8, y + 3, cx - 35 + b * 8, y + 12, b < row.level ? c : on || o.dark ? Rgb{74, 72, 70} : kPale);
             }
             w = 84;
         } else if (!row.letters.empty()) {
@@ -1482,11 +1519,12 @@ void Rowing(const Paper &p, const std::vector<Line> &rows, int at, const Rowed &
                 if (here) {
                     p.Box(x + 1, y, x + wide - 2, y + 15, c);
                 }
-                Words(p, x + (wide - g) / 2, y + 2, row.letters[q], here ? (on ? kInk : kPaper) : on ? Rgb{150, 147, 140} : kGrey);
+                Words(p, x + (wide - g) / 2, y + 2, row.letters[q], here ? (on || o.dark ? kInk : kPaper) : on || o.dark ? Rgb{150, 147, 140} : kGrey);
                 x += wide;
             }
         } else if (!row.value.empty()) {
             w = WordsWidth(row.value, o.room);
+            cx = std::min(cx, dx + o.wide - 22 - w / 2); // (a long one further left: it and its triangle stay on the bar)
             Words(p, cx - w / 2, y + 2, row.value, c, o.room);
         }
         if (row.sets && on) {
@@ -1506,6 +1544,11 @@ void Show::List(const std::vector<Line> &rows, int at, double t, bool now) {
     o.step = rows.size() > 7 ? On(19, 18) : 20;
     if (roomy) {
         o.middle = 272, o.wide = 350, o.room = 112;
+    }
+    if ((now ? m_page == Page::Options : m_oldNamed) && rows.size() > 1) { // (the first is the names at the top)
+        o.top = 42, o.step = rows.size() > 10 ? 15 : rows.size() > 9 ? 17 : 19, o.middle = 272, o.wide = 350, o.room = 112;
+        Rowing(Paper{m_px.data()}, {rows.begin() + 1, rows.end()}, at - 1, o);
+        return;
     }
     Rowing(Paper{m_px.data()}, rows, at, o);
 }
@@ -1614,10 +1657,17 @@ void DrawOverlaid(const Overlaid &o, uint32_t *pixels, int width, int height) {
     px.assign(static_cast<size_t>(kWide) * kHigh, 0); // (nothing: the fight shows, darker)
     const Paper p{px.data()};
     const double go = Quick(o.page / 14);
-    const bool full = o.full && o.moves.empty(); // (the user, 2026-12-30: "fill up the screen completely", and nothing there moves)
+    // (in a fight: no paper, the fight itself stays there, only darker: "you should feel like you're staying in the gameplay", the user, 2026-12-30. Nothing there moves)
+    const bool dark = o.full, full = o.full;
+    const Rgb ink = dark ? kPaper : kInk, grey = dark ? Rgb{172, 169, 160} : kGrey;
     const double wide = full ? kWide + 14 : o.from + (o.wide - o.from) * go;
     const auto edge = [&](double y) { return wide + (kHigh - y) * kLean; };
-    if (!o.moves.empty()) { // (the fighter behind the paper's edge)
+    if (dark) {
+        if (const Sprite *s = o.moves.empty() ? nullptr : Named(o.fighter)) {
+            p.Plate(kWide - s->w - 30, 8, kWide + 8, 27, kInk);
+            p.Put(*s, kWide - s->w - 16, 10, kHot);
+        }
+    } else if (!o.moves.empty()) { // (the fighter behind the paper's edge)
         p.Fill({{edge(0), 0}, {kWide + 40.0, 0}, {kWide + 40.0, kHigh - 1.0}, {edge(kHigh - 1), kHigh - 1.0}}, kSoft);
         const double x0 = 308 + 112 * (1 - go) + (kHigh - 197) * kLean;
         p.Fill({{-1, 0}, {edge(0), 0}, {edge(kHigh - 1), kHigh - 1.0}, {-1, kHigh - 1.0}}, kPaper);
@@ -1633,19 +1683,27 @@ void DrawOverlaid(const Overlaid &o, uint32_t *pixels, int width, int height) {
         p.Fill({{-1, 0}, {edge(0) + 3, 0}, {edge(kHigh - 1) + 3, kHigh - 1.0}, {-1, kHigh - 1.0}}, kInk);
         p.Fill({{-1, 0}, {edge(0), 0}, {edge(kHigh - 1), kHigh - 1.0}, {-1, kHigh - 1.0}}, kPaper);
     }
-    if (const Sprite *s = Find(kTitles, o.title)) {
+    if (!o.groups.empty()) {
+        Names(p, o.groups, o.group, o.at == 0);
+    } else if (const Sprite *s = Find(kTitles, o.title)) {
         const double k = Quick((o.page - 2) / 14);
-        p.Put(*s, Round(12 - (1 - k) * (s->w + 24)), 10, kInk);
+        p.Put(*s, Round(12 - (1 - k) * (s->w + 24)), 10, ink);
         if (!o.result.empty() && o.page > 10) {
-            Words(p, s->w + 28, 26, o.result, kInk, 999, static_cast<int>((o.page - 10) * 14));
+            Words(p, s->w + 28, 26, o.result, ink, 999, static_cast<int>((o.page - 10) * 14));
         }
     }
     Rowed r;
+    r.dark = dark;
     r.t = o.page * 1.4 - 4, r.moved = o.moved, r.nudged = o.nudged, r.way = o.way;
     r.step = o.rows.size() > 7 ? 17 : 20;
     const bool roomy = o.wide >= 340;
     r.middle = roomy ? 272 : 238, r.wide = roomy ? 350 : o.wide > 240 ? std::min(322, o.wide + 46) : 196, r.room = 112;
-    Rowing(p, o.rows, o.at, r);
+    if (o.groups.empty()) {
+        Rowing(p, o.rows, o.at, r);
+    } else {
+        r.top = 42, r.step = o.rows.size() > 10 ? 15 : o.rows.size() > 9 ? 17 : 19;
+        Rowing(p, {o.rows.begin() + 1, o.rows.end()}, o.at - 1, r);
+    }
     if (!o.words.empty()) { // (what to work on)
         size_t from = 0;
         for (int i = 0, y = 56 + static_cast<int>(o.rows.size()) * r.step + 6; from < o.words.size() && i < 2; i++, y += 11) {
@@ -1658,11 +1716,11 @@ void DrawOverlaid(const Overlaid &o, uint32_t *pixels, int width, int height) {
         const Overlaid::Move &move = o.moves[i];
         const int dx = Round((Quick((o.page * 1.4 - 4 - static_cast<double>(i) * 2) / 14) - 1) * 330);
         if (move.head) {
-            Tiny(p, 16 + dx, move.y + 3, move.name, kGrey);
+            Tiny(p, 16 + dx, move.y + 3, move.name, grey);
         } else if (WordsWidth(move.name, 162) <= 162) {
-            Words(p, 16 + dx, move.y, move.name, kInk, 162);
+            Words(p, 16 + dx, move.y, move.name, ink, 162);
         } else {
-            Tiny(p, 16 + dx, move.y + 2, move.name, kInk);
+            Tiny(p, 16 + dx, move.y + 2, move.name, ink);
         }
         if (o.input && !move.input.empty()) {
             o.input(px.data(), 186 + dx, move.y, move.input);
@@ -1670,7 +1728,9 @@ void DrawOverlaid(const Overlaid &o, uint32_t *pixels, int width, int height) {
     }
     const int high = o.result.empty() ? 27 : 40; // (over the winner's screen: as high as its own bar, whose words are behind)
     const double up = kHigh - high * Quick((o.shown + 1) / 8);
-    p.Box(0, up, kWide, kHigh, kInk);
+    if (!dark) {
+        p.Box(0, up, kWide, kHigh, kInk);
+    }
     if (up <= kHigh - high) {
         std::string line;
         int y = kHigh - high + 5;
@@ -1685,8 +1745,30 @@ void DrawOverlaid(const Overlaid &o, uint32_t *pixels, int width, int height) {
             at = end + 1;
         }
     }
-    const double dark = Clamp((o.shown + 1) / 8);
-    const uint32_t keep = static_cast<uint32_t>(Round(256 - 150 * dark));
+    if (dark) {
+        // (each word a dot of shadow, so that it is read over anything)
+        const std::vector<uint32_t> words = px;
+        for (int y = 1; y < kHigh; y++) {
+            for (int x = 1; x < kWide; x++) {
+                uint32_t &to = px[static_cast<size_t>(y) * kWide + x];
+                if (!(to >> 24) && words[static_cast<size_t>(y - 1) * kWide + x - 1] >> 24) {
+                    to = Pack(kInk);
+                }
+            }
+        }
+        for (int y = 0; y < height; y++) {
+            const int row = y * kHigh / height;
+            const uint32_t keep = row < 38 || row >= kHigh - high ? 48 : 90; // (of 256: darkest behind the groups and the line at the bottom, where the bars are)
+            for (int x = 0; x < width; x++) {
+                uint32_t &to = pixels[static_cast<size_t>(y) * width + x];
+                const uint32_t c = px[static_cast<size_t>(row) * kWide + x * kWide / width];
+                to = c >> 24 ? c : 0xFF000000u | ((to & 0xFF00FF) * keep >> 8 & 0xFF00FF) | ((to & 0xFF00) * keep >> 8 & 0xFF00);
+            }
+        }
+        return;
+    }
+    const double dim = Clamp((o.shown + 1) / 8);
+    const uint32_t keep = static_cast<uint32_t>(Round(256 - 150 * dim));
     for (int y = 0; y < height; y++) {
         const uint32_t *from = px.data() + static_cast<size_t>(y * kHigh / height) * kWide;
         for (int x = 0; x < width; x++) {
@@ -1698,6 +1780,101 @@ void DrawOverlaid(const Overlaid &o, uint32_t *pixels, int width, int height) {
             }
         }
     }
+}
+
+// ---- A drill, over the fight: the main menu's bars, from the left edge (the user chose it out of three, 2026-12-30) ----
+namespace {
+constexpr Rgb kPunches{196, 15, 2}, kKicks{47, 107, 176}; // (as the move list has them)
+// How a step is done, drawn if there is a paper; where it ends
+int Done(const Paper *p, int x, int y, const std::string &text, Rgb ink) {
+    for (size_t at = 0; at < text.size();) {
+        const size_t end = std::min(text.find(' ', at), text.size());
+        const std::string word = text.substr(at, end - at);
+        at = end + 1;
+        if (word.empty() || word == "+") {
+            continue;
+        }
+        if (std::all_of(word.begin(), word.end(), [](char c) { return c >= '1' && c <= '9'; })) {
+            for (const char c : word) {
+                const int way = c - '1';
+                if (p) {
+                    ArrowPixels(way % 3 - 1, 1 - way / 3, [&](int px, int py, bool shadow) { if (!shadow) { p->Dot(x + px, y + 1 + py, Pack(ink)); } });
+                }
+                x += 11;
+            }
+            x += 2;
+        } else if (word == "P" || word == "K" || (word.size() == 2 && strchr("LMH", word[0]) && strchr("PK", word[1]))) {
+            const int wide = std::max(TinyWidth(word) - 1 + 8, 13);
+            if (p) {
+                static constexpr int kIn[11] = {3, 2, 1, 0, 0, 0, 0, 0, 1, 2, 3};
+                for (int row = 0; row < 11; row++) {
+                    p->Box(x + kIn[row], y + row, x + wide - 1 - kIn[row], y + row, word.back() == 'P' ? kPunches : kKicks);
+                }
+                Tiny(*p, x + (wide - TinyWidth(word) + 1) / 2, y + 2, word, {255, 255, 255});
+            }
+            x += wide + 4;
+        } else {
+            if (p) {
+                Tiny(*p, x, y + 2, word, ink);
+            }
+            x += TinyWidth(word) + 4;
+        }
+    }
+    return x;
+}
+} // namespace
+void DrawBars(const cps3recomp::SoloBars &o, uint32_t *pixels, int width, int height, std::vector<SDL_Rect> *panels) {
+    if ((o.name.empty() && o.note.empty()) || height != kHigh) {
+        return;
+    }
+    const int page = kWide;
+    kWide = width; // (on the fight's own dots)
+    const Paper p{pixels};
+    const auto plate = [&](int x0, int y0, int x1, int y1, Rgb c) {
+        p.Plate(x0, y0, x1, y1, c);
+        if (panels) {
+            panels->push_back({std::max(x0, 0), y0, std::min(x1, width - 1) - std::max(x0, 0) + 1, y1 - y0 + 1});
+        }
+    };
+    const auto in = [&](int n) { return Quick((o.came - n * 4 + 1) / 12.0); }; // (one bar after another)
+    int past = 0; // (how far right the steps reach)
+    if (!o.name.empty()) {
+        const int wide = WordsWidth(o.name) + 18, out = Round((1 - in(0)) * (wide + 4));
+        plate(-out, 8, wide - out, 25, kInk); // (at the top: the game's own bars are not shown in a drill)
+        Words(p, 9 - out, 11, o.name, kHot);
+        for (size_t i = 0; i < o.steps.size(); i++) {
+            const bool lit = static_cast<int>(i) < o.at;
+            const int y = 29 + static_cast<int>(i) * 18, end = Done(nullptr, 9, 0, o.steps[i], kInk) + 6 + (lit ? 12 : 0), off = Round((1 - in(static_cast<int>(i) + 1)) * (end + 4));
+            past = std::max(past, end);
+            plate(-off, y, end - off, y + 15, lit ? kHot : kInk);
+            Done(&p, 9 - off, y + 2, o.steps[i], lit ? kInk : kPaper);
+        }
+        // how many in a row, at the other edge: a square for each
+        const bool words = !o.side.empty();
+        const int room = words ? WordsWidth(o.side) + 18 : o.often * 11 + 14, from = width - room + Round((1 - in(0)) * (room + 4));
+        plate(from, 8, width + 4, 25, kInk);
+        if (words) {
+            Words(p, from + 9, 11, o.side, kHot);
+        } else {
+            for (int i = 0; i < o.often; i++) {
+                p.Box(from + 9 + i * 11, 13, from + 16 + i * 11, 20, i < o.row ? kHot : Rgb{74, 72, 70});
+            }
+        }
+    }
+    if (!o.word.empty()) { // (how it went: orange when it was right)
+        const int wide = WordsWidth(o.word) + 24, half = Round(wide / 2.0 * Quick((o.told + 1) / 6.0));
+        const int x = std::min(std::max(width / 2, past + 8 + wide / 2), width - wide / 2 - 4); // (beside the steps, never on them)
+        plate(x - half, 34, x + half, 53, o.good ? kHot : kInk);
+        if (o.told >= 4) {
+            Words(p, x - WordsWidth(o.word) / 2, 38, o.word, o.good ? kInk : kPaper);
+        }
+    }
+    if (!o.note.empty()) {
+        const int wide = TinyWidth(o.note) + 18, x = (width - wide) / 2;
+        plate(x, 184, x + wide, 197, kInk);
+        Tiny(p, x + 10, 187, o.note, kPaper);
+    }
+    kWide = page;
 }
 
 // ---- Character select: the fighter, the super art, the other side's (runtime/game.h, SoloSelect says what is chosen and for how long) ----

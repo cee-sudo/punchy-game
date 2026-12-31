@@ -140,7 +140,7 @@ void DrawTimer(int value, std::array<uint8_t, 32 * 32> &art) {
     each([&](int x, int y) { at(x, y) = kYellow; });
 }
 
-const uint8_t *Shown(const uint8_t *ss) {
+const uint8_t *Placed(const uint8_t *ss) {
     if (!FeatureOn("wide_hud")) {
         return ss;
     }
@@ -292,6 +292,22 @@ const uint8_t *Shown(const uint8_t *ss) {
         moves[5 + line * 2] = panelLine ? kIn : 0;
     }
     return g_to.bytes.data();
+}
+// In a drill only the super meters: no life bars, faces, timer or pop-ups (the user, 2026-12-30: nothing there says anything in a drill, the health
+// comes back after every try and the clock stands). The drill's own bars are up there instead (solo_trials.cpp)
+const uint8_t *Shown(const uint8_t *ss) {
+    const uint8_t *placed = Placed(ss);
+    if (!(g_solo.trialOn && g_solo.trialOn()) || Ram8(sfiii3::kMatchState) == 0) {
+        return placed;
+    }
+    static decltype(g_from) drill;
+    std::memcpy(drill.bytes.data(), placed, drill.bytes.size());
+    for (int row = 0; row < 2 * kRows; row++) {
+        for (int column = 0; row % kRows < kMeterRow && column < kColumns; column++) {
+            drill.Set(row, column, 0x0020);
+        }
+    }
+    return drill.bytes.data();
 }
 } // namespace
 

@@ -104,7 +104,8 @@ int Button(const Paper &p, int x, int y, char letter, int count) {
     return x;
 }
 // A move's input ("QCF x2 + P"), drawn as arrows and buttons for someone facing right; words where there is no sign for it
-int Input(const Paper &p, int x, int y, const std::string &input) {
+int Input(const Paper &p, int x, int y, const std::string &input, bool dark = false) {
+    const uint32_t inked = dark ? 0xFFE0EAEE : kInk, greyed = dark ? 0xFFA0A9AC : kGrey;
     using Way = std::vector<std::pair<int, int>>;
     static const std::map<std::string, Way> kWays = {
         {"QCF", {{0, 1}, {1, 1}, {1, 0}}},
@@ -130,7 +131,7 @@ int Input(const Paper &p, int x, int y, const std::string &input) {
     for (size_t i = 0; i < words.size(); i++) {
         std::string word = words[i];
         if (word == "charge") {
-            say("hold", kGrey);
+            say("hold", greyed);
             continue;
         }
         const bool then = word.size() > 1 && word.back() == ',';
@@ -141,21 +142,21 @@ int Input(const Paper &p, int x, int y, const std::string &input) {
             const int times = i + 1 < words.size() && words[i + 1] == "x2" ? 2 : 1;
             for (int n = 0; n < times; n++) {
                 for (const auto &[dx, dy] : way->second) {
-                    Arrow(p, x, y, dx, dy, kInk);
+                    Arrow(p, x, y, dx, dy, inked);
                     x += 11;
                 }
                 x += 3;
             }
             i += times - 1;
             if (then) {
-                say("then", kGrey);
+                say("then", greyed);
             }
         } else if (word == "P" || word == "K" || word == "PPP" || word == "KKK") {
             x = Button(p, x, y, word[0], static_cast<int>(word.size())) + 3;
         } else if (word == "360" || word == "720") {
-            say(word == "360" ? "full circle" : "two full circles", kInk);
+            say(word == "360" ? "full circle" : "two full circles", inked);
         } else if (word != "+") {
-            say(word, kGrey);
+            say(word, greyed);
         }
     }
     return x; // (where it ends)
@@ -205,16 +206,6 @@ const char *TitleOf(SoloMenu::Page page) { // (solo_ui_data.inc's kTitles)
     case Page::Again: return "OVER";
     case Page::Continue: return "AGAIN";
     case Page::Confirm: return "SURE";
-    case Page::Buttons: return "BUTTONS";
-    case Page::Directions: return "DIRECTIONS";
-    case Page::Advanced: return "ADVANCED";
-    case Page::Picture: return "PICTURE";
-    case Page::Colour: return "COLOR";
-    case Page::FightScreen: return "FIGHT SCREEN";
-    case Page::Sound: return "SOUND";
-    case Page::Tools: return "PRACTICE TOOLS";
-    case Page::Machine: return "ARCADE MACHINE";
-    case Page::Fun: return "FOR FUN";
     default: return "PAUSED";
     }
 }
@@ -226,7 +217,6 @@ constexpr Names kPages[] = {
     {"solo_tint", "solo_bright", "solo_contrast", "solo_vivid", "solo_warm", "solo_blind"},
     {"solo_bars", "solo_shown", "input_display", "damage_readout", "hit_boxes", "stun_readout", "parry_readout", "frame_meter"},
     {"fight_music", "solo_song", "solo_effects", "solo_menu_sounds", "solo_mono", "solo_away"},
-    {"solo_speed", "rewind", "practice_point", "dummy_parry", "dummy_stun_mash", "dummy_level", "frame_data", "red_parry_drill", "hit_confirm_drill"},
     {"board_difficulty", "board_damage", "board_timer", "board_rounds_cpu", "board_rounds_vs", "board_bonus", "board_continue"},
     {"full_gauge", "full_gauge_2", "no_damage", "no_damage_2", "no_stun", "no_stun_2", "one_hit", "infinite_time", "solo_tempo"}};
 using Mix = std::map<std::string, int>; // (a setting not in it: 0)
@@ -356,6 +346,20 @@ void SoloMenu::Open(Page page) {
     }
 }
 
+// Pages side by side, all their names at the top: practice's pause menu, and Options (nothing nested, the user, 2026-12-30)
+struct Group {
+    const char *name;
+    SoloMenu::Page page;
+};
+constexpr Group kPractising[] = {{"MAIN", SoloMenu::Page::Practising}, {"PARTNER", SoloMenu::Page::Partner}, {"REPLY", SoloMenu::Page::Answers}, {"RECORD", SoloMenu::Page::Recording},
+                                 {"HEALTH", SoloMenu::Page::Levels}, {"SHOW", SoloMenu::Page::Screen}};
+constexpr Group kOptions[] = {{"SCREEN", SoloMenu::Page::Picture}, {"COLOR", SoloMenu::Page::Colour}, {"SOUND", SoloMenu::Page::Sound}, {"BUTTONS", SoloMenu::Page::Buttons},
+                              {"ARCADE", SoloMenu::Page::Machine}, {"FUN", SoloMenu::Page::Fun}};
+constexpr int kGroups = 6; // (each)
+const Group *GroupsOf(SoloMenu::Page page) {
+    const bool practising = page == SoloMenu::Page::Pause && cps3recomp::TheGame().inTraining && cps3recomp::TheGame().inTraining() && !(g_solo.trialOn && g_solo.trialOn());
+    return page == SoloMenu::Page::Options ? kOptions : practising ? kPractising : nullptr;
+}
 std::vector<SoloMenu::Row> SoloMenu::Rows(Page page) const {
     std::vector<Row> rows;
     const auto act = [&](const char *label, const char *help, Do what, bool ask = false) {
@@ -429,30 +433,65 @@ std::vector<SoloMenu::Row> SoloMenu::Rows(Page page) const {
         if (!at(which, now)) {
             return;
         }
+        // (those of the two fighters chosen; in the menu each of the two can be changed: the first of theirs still to be cleared, of the same kind if there is one)
+        const auto same = [now](const cps3recomp::SoloTrial &q) { return !strcmp(q.me, now.me) && !strcmp(q.against, now.against); };
         if (kinds) {
+            std::vector<std::string> mine, theirs;
+            for (int n = 0; at(n, one); n++) {
+                if (std::find(mine.begin(), mine.end(), one.me) == mine.end()) {
+                    mine.push_back(one.me);
+                }
+                if (!strcmp(one.me, now.me) && std::find(theirs.begin(), theirs.end(), one.against) == theirs.end()) {
+                    theirs.push_back(one.against);
+                }
+            }
+            const auto fighters = [&](const char *label, const char *help, const std::vector<std::string> &all, bool me) {
+                Row who;
+                who.label = label, who.value = NameOf(me ? now.me : now.against), who.help = help;
+                who.change = [at, now, all, me](int by) {
+                    const int many = static_cast<int>(all.size()), i = static_cast<int>(std::find(all.begin(), all.end(), me ? now.me : now.against) - all.begin());
+                    const std::string to = all[static_cast<size_t>((i + by + many) % many)];
+                    cps3recomp::SoloTrial q;
+                    int best = -1, score = -1;
+                    for (int n = 0; at(n, q); n++) {
+                        if (to != (me ? q.me : q.against)) {
+                            continue;
+                        }
+                        const int fits = 4 * !strcmp(me ? q.against : q.me, me ? now.against : now.me) + 2 * (q.kind == now.kind) + !q.cleared;
+                        if (fits > score) {
+                            score = fits, best = n;
+                        }
+                    }
+                    SetFeatureValue("solo_trial", std::max(best, 0));
+                };
+                rows.push_back(who);
+            };
+            fighters("YOU", "The fighter you play.", mine, true);
+            fighters("AGAINST", "Who you fight. The drills are what people really do with this fighter.", theirs, false);
             static constexpr const char *kKinds[][2] = {{"COMBOS", "Once the first hit lands, they can't block the rest."}, {"PARRIES", "Tap toward an attack just before it hits. It does nothing to you, and you can hit back."},
                                                         {"HIT CONFIRMS", "See whether you hit before you use your super."}, {"ANTI-AIRS", "Hit them out of the air when they jump at you."},
                                                         {"PUNISHES", "Block a slow move, then hit them before they can move again."}};
             int all = 0, done = 0;
             for (int n = 0; at(n, one); n++) {
-                all += one.kind == now.kind, done += one.kind == now.kind && one.cleared;
+                all += same(one) && one.kind == now.kind, done += same(one) && one.kind == now.kind && one.cleared;
             }
             Row r;
             r.label = "LEARN", r.value = kKinds[now.kind][0], r.help = kKinds[now.kind][1] + (" Cleared: " + std::to_string(done) + " of " + std::to_string(all) + ".");
-            r.change = [at, now](int by) { // (the first of that kind still to be cleared)
-                const int kind = (now.kind + by + 5) % 5;
+            r.change = [at, now, same](int by) { // (the first of that kind still to be cleared)
                 cps3recomp::SoloTrial q;
                 int first = -1, open = -1;
-                for (int n = 0; at(n, q); n++) {
-                    first = first < 0 && q.kind == kind ? n : first, open = open < 0 && q.kind == kind && !q.cleared ? n : open;
+                for (int kind = (now.kind + by + 5) % 5; first < 0; kind = (kind + by + 5) % 5) { // (one there is)
+                    for (int n = 0; at(n, q); n++) {
+                        first = first < 0 && same(q) && q.kind == kind ? n : first, open = open < 0 && same(q) && q.kind == kind && !q.cleared ? n : open;
+                    }
                 }
                 SetFeatureValue("solo_trial", open >= 0 ? open : std::max(first, 0));
             };
             rows.push_back(r);
         }
         Row r;
-        r.label = "TRIAL", r.value = now.name, r.help = (now.cleared ? "Cleared. " : "") + std::string(now.help);
-        r.change = [at, now, which, kinds](int by) {
+        r.label = "DRILL", r.value = now.name, r.help = (now.cleared ? "Cleared. " : "") + std::string(now.help);
+        r.change = [at, now, which, kinds, same](int by) {
             cps3recomp::SoloTrial q;
             int all = 0;
             for (; at(all, q); all++) {
@@ -460,7 +499,7 @@ std::vector<SoloMenu::Row> SoloMenu::Rows(Page page) const {
             int n = which;
             do {
                 n = (n + by + all) % all;
-            } while (at(n, q) && kinds && q.kind != now.kind);
+            } while (at(n, q) && n != which && (!same(q) || (kinds && q.kind != now.kind)));
             SetFeatureValue("solo_trial", n);
         };
         rows.push_back(r);
@@ -468,6 +507,17 @@ std::vector<SoloMenu::Row> SoloMenu::Rows(Page page) const {
     const bool trial = g_solo.trialOn && g_solo.trialOn();
     const bool training = cps3recomp::TheGame().inTraining && cps3recomp::TheGame().inTraining();
     const bool sparring = g_solo.sparringOn && g_solo.sparringOn();
+    if (const Group *groups = GroupsOf(page)) { // (first the names at the top, then the rows of the one shown)
+        int &group = page == Page::Options ? m_optionGroup : m_group;
+        Row names;
+        names.label = groups[group].name, names.help = "Left and right: another page. Down: into this one.";
+        names.change = [&group](int by) { group = (group + by + kGroups) % kGroups; };
+        rows.push_back(names);
+        for (Row &row : Rows(groups[group].page)) {
+            rows.push_back(std::move(row));
+        }
+        return rows;
+    }
     switch (page) {
     case Page::Main:
         go("WORLD TOUR", "", Page::Tour);
@@ -480,7 +530,7 @@ std::vector<SoloMenu::Row> SoloMenu::Rows(Page page) const {
     case Page::Training:
         go("SPARRING", "A full match against an opponent that fights back.", Page::Sparring);
         go("PRACTICE", "No clock and no losing. You pick a partner to practice on.", Page::Practice);
-        go("TRIALS", "Pick one thing to learn. Everything is set up for it.", Page::Trials);
+        go("DRILLS", "Pick one thing to learn. Everything is set up for it.", Page::Trials);
         break;
     case Page::Sparring:
         act("START", "Pick your fighter, then the one you fight against.", Do::Sparring);
@@ -495,12 +545,13 @@ std::vector<SoloMenu::Row> SoloMenu::Rows(Page page) const {
         act("START", "Everything is set up for this one. Pause and pick SHOW ME to see it done.", Do::Trial);
         trials(true);
         break;
-    case Page::Options: {
+    case Page::Options: break; // (its pages side by side: kOptions)
+    case Page::Picture: {
         const Mix mix = MixNow();
-        const int at = PresetOf(mix), count = static_cast<int>(std::size(kPresets));
-        Row r;
-        r.label = "PRESET", r.value = at < count ? kPresets[at].name : "YOUR OWN", r.help = at < count ? kPresets[at].help : "Your own mix from Advanced. It is kept when you try a preset.";
-        r.change = [at, count, mix](int by) {
+        const int which = PresetOf(mix), count = static_cast<int>(std::size(kPresets));
+        Row one;
+        one.label = "PRESET", one.value = which < count ? kPresets[which].name : "YOUR OWN", one.help = which < count ? kPresets[which].help : "Your own mix. It is kept when you try a preset.";
+        one.change = [at = which, count, mix](int by) {
             if (at == count) {
                 KeepOwn(mix);
             }
@@ -508,114 +559,74 @@ std::vector<SoloMenu::Row> SoloMenu::Rows(Page page) const {
             const int many = count + (own.empty() ? 0 : 1), next = ((at == count && own.empty() ? 0 : at) + by + many) % many;
             SetMix(next < count ? PresetMix(next) : own);
         };
-        rows.push_back(r);
-        volume("VOLUME", "How loud the whole game is.", FeatureSetting("solo_volume"), [](int down) { SetFeatureValue("solo_volume", down); });
-        volume("MUSIC VOLUME", "How loud the music is, in the menus and in fights.", cps3recomp::MusicDown(), cps3recomp::SetMusicDown);
-        pick("GAMEPLAY SOUND MODE", FeatureSetting("solo_stage_audio") == 1 ? "No music in World Tour: only the sounds of the place itself." : "The original music. In World Tour you also hear the place's big sounds, like the trains.",
-             "solo_stage_audio", {{"ORIGINAL MUSIC", 0}, {"SOUNDSCAPES", 1}});
-        go("BUTTONS", "Choose the button for each punch and kick.", Page::Buttons);
-        go("DIRECTIONS", "Choose the key or button for up, down, left and right.", Page::Directions);
-        act("FULL SCREEN", "Fill the whole monitor, or play in a window.", Do::FullScreen);
-        rows.back().value = fullScreen ? "ON" : "OFF";
-        go("ADVANCED", "More ways to set up the game, one by one or all at once.", Page::Advanced);
-        break;
-    }
-    case Page::Advanced: {
-        go("PICTURE", "Screen shape, scanlines, what is beside the picture, a darker stage.", Page::Picture);
-        go("COLOR", "Brightness, contrast, black and white, help for color-blind players.", Page::Colour);
-        go("FIGHT SCREEN", "Life bars, and what else is shown during a fight.", Page::FightScreen);
-        go("SOUND", "The music of fights and menus, and how loud each kind of sound is.", Page::Sound);
-        go("PRACTICE TOOLS", "Slower speed, going back in time, a partner that parries.", Page::Tools);
-        go("ARCADE MACHINE", "Difficulty, damage, rounds and clock. These change the fight.", Page::Machine);
-        go("JUST FOR FUN", "Faster fights, one hit wins, a tougher opponent. These change the fight.", Page::Fun);
-        for (size_t i = 0; i < rows.size(); i++) { // (which pages have something set)
-            const auto &names = kPages[i];
-            rows[i].value = std::any_of(names.begin(), names.end(), [](const char *n) { return n && FeatureSetting(n); }) ? "CHANGED" : "";
-        }
-        break;
-    }
-    case Page::Picture: {
+        rows.push_back(one);
         Row r;
         const bool wide = FeatureSetting("solo_wide") == 1, fills = FeatureSetting("display_shape") == 2;
         const int at = fills ? 2 : wide ? 1 : 0;
-        r.label = "SCREEN SHAPE", r.value = std::array{"4:3", "WIDE", "STRETCHED"}[static_cast<size_t>(at)];
+        r.label = "SHAPE", r.value = std::array{"4:3", "WIDE", "STRETCHED"}[static_cast<size_t>(at)];
         r.help = std::array{"4:3, like the arcade screen.", "Everything fills a wide screen.", "Pulled to every edge of your screen, whatever its shape."}[static_cast<size_t>(at)];
         r.change = [at](int by) {
             const int next = (at + by + 3) % 3;
             SetFeatureValue("solo_wide", next >= 1), SetFeatureValue("display_shape", next == 2 ? 2 : 0);
         };
         rows.push_back(r);
-        pick("SCANLINES", "Thin dark lines across the picture, like an old arcade screen.", "solo_lines", {{"OFF", 0}, {"LIGHT", 2}, {"NORMAL", 1}, {"STRONG", 3}});
-        pick("PIXELS", "Sharp dots, dots all exactly the same size (smaller picture), or soft ones.", "display_scaling", {{"SHARP", 0}, {"SAME SIZE", 1}, {"SMOOTH", 2}});
-        // (what is beside a picture narrower than the screen: the blurred game, or a pattern)
-        static constexpr const char *kBeside[] = {"BLACK", "BLURRED GAME", "WHITE", "DUSK", "CARBON", "NEON GRID", "METAL"};
-        constexpr int kSides = static_cast<int>(std::size(kBeside));
-        const int side = FeatureSetting("side_art") == 3 ? 1 : FeatureSetting("display_bezel") >= 2 && FeatureSetting("display_bezel") <= 6 ? FeatureSetting("display_bezel") : 0;
-        Row s;
-        s.label = "BESIDE 4:3", s.value = kBeside[side], s.help = "What fills the empty sides when fights are 4:3.";
-        s.change = [side](int by) {
-            const int next = (side + by + kSides) % kSides;
-            SetFeatureValue("side_art", next == 1 ? 3 : 0), SetFeatureValue("display_bezel", next >= 2 ? next : 0);
-        };
-        rows.push_back(s);
-        pick("BLUR", "How soft the blurred game beside a 4:3 fight is.", "side_art_blur", {{"LIGHT", 1}, {"MEDIUM", 0}, {"HEAVY", 2}});
-        pick("STAGE", "Make the stage darker, so the fighters stand out.", "solo_dim", {{"FULL BRIGHTNESS", 0}, {"A LITTLE DARKER", 1}, {"DARK", 2}, {"BLACK", 3}});
-        onOff("FRAMES PER SECOND", "A number in the corner. About 60 is full speed.", "solo_fps");
+        act("FULL SCREEN", "Fill the whole monitor, or play in a window.", Do::FullScreen);
+        rows.back().value = fullScreen ? "ON" : "OFF";
+        if (wide) {
+            pick("LIFE BARS", "At the edges of the wide picture, closer together, or not shown.", "solo_bars", {{"AT THE EDGES", 0}, {"IN THE MIDDLE", 1}, {"HIDDEN", 2}});
+        } else { // (what is beside a picture narrower than the screen: the blurred game, or a pattern)
+            static constexpr const char *kBeside[] = {"BLACK", "BLURRED GAME", "WHITE", "DUSK", "CARBON", "NEON GRID", "METAL"};
+            constexpr int kSides = static_cast<int>(std::size(kBeside));
+            const int side = FeatureSetting("side_art") == 3 ? 1 : FeatureSetting("display_bezel") >= 2 && FeatureSetting("display_bezel") <= 6 ? FeatureSetting("display_bezel") : 0;
+            Row s;
+            s.label = "SIDES", s.value = kBeside[side], s.help = "What fills the empty sides of your screen.";
+            s.change = [side](int by) {
+                const int next = (side + by + kSides) % kSides;
+                SetFeatureValue("side_art", next == 1 ? 3 : 0), SetFeatureValue("display_bezel", next >= 2 ? next : 0);
+            };
+            rows.push_back(s);
+            if (side == 1) {
+                pick("BLUR", "How soft the blurred sides are.", "side_art_blur", {{"LIGHT", 1}, {"MEDIUM", 0}, {"HEAVY", 2}});
+            }
+            if (FeatureSetting("solo_bars") == 2) { // (hidden: never without a way back)
+                pick("LIFE BARS", "Hidden now.", "solo_bars", {{"SHOWN", 0}, {"HIDDEN", 2}});
+            }
+        }
+        pick("SCANLINES", "Thin dark lines, like an old arcade screen.", "solo_lines", {{"OFF", 0}, {"LIGHT", 2}, {"NORMAL", 1}, {"STRONG", 3}});
+        pick("PIXELS", "Sharp, all exactly the same size (a smaller picture), or soft.", "display_scaling", {{"SHARP", 0}, {"SAME SIZE", 1}, {"SMOOTH", 2}});
+        pick("FIGHT INFO", "What you turned on in practice under SHOW: seen only there, or in every fight.", "solo_shown", {{"IN PRACTICE", 0}, {"EVERY FIGHT", 1}});
+        onOff("SHOW FPS", "A number in the corner. About 60 is full speed.", "solo_fps");
         break;
     }
     case Page::Colour:
-        pick("LOOK", "Change the colors of the whole picture.", "solo_tint", {{"NORMAL", 0}, {"VIVID", 1}, {"SOFT", 2}, {"NO COLOR", 3}, {"OLD PHOTO", 4}, {"GREEN SCREEN", 5}, {"AMBER SCREEN", 6}});
+        pick("LOOK", "Changes the colors of the whole picture.", "solo_tint", {{"NORMAL", 0}, {"VIVID", 1}, {"SOFT", 2}, {"NO COLOR", 3}, {"OLD PHOTO", 4}, {"GREEN SCREEN", 5}, {"AMBER SCREEN", 6}});
         level("BRIGHTNESS", "How bright the picture is.", "solo_bright");
         level("CONTRAST", "How far apart light and dark are.", "solo_contrast");
         level("COLOR", "How strong the colors are.", "solo_vivid");
         level("WARMTH", "Left is bluer, right is more orange. Orange is easier on the eyes at night.", "solo_warm");
-        pick("COLOR-BLIND HELP", "Moves the colors apart if you mix some of them up.", "solo_blind", {{"OFF", 0}, {"GREEN", 1}, {"RED", 2}, {"BLUE", 3}});
-        break;
-    case Page::FightScreen:
-        pick("LIFE BARS", "In a wide picture: at its edges, closer together, or not shown at all.", "solo_bars", {{"AT THE EDGES", 0}, {"IN THE MIDDLE", 1}, {"HIDDEN", 2}});
-        pick("SHOW THE REST IN", "Where everything below is shown.", "solo_shown", {{"PRACTICE ONLY", 0}, {"EVERY FIGHT", 1}});
-        onOff("BUTTON PRESSES", "Every direction and button you press, and how long you hold it (60 is one second).", "input_display");
-        onOff("DAMAGE", "How much each combo took.", "damage_readout");
-        onOff("HIT BOXES", "Red hits, blue can be hit.", "hit_boxes");
-        onOff("STUN", "How close each fighter is to getting dizzy.", "stun_readout");
-        onOff("PARRY TIMING", "Whether your parry was too early or too late.", "parry_readout");
-        onOff("MOVE TIMELINE", "A bar that shows each part of a move: starting, hitting, recovering.", "frame_meter");
+        pick("STAGE", "A darker stage makes the fighters stand out.", "solo_dim", {{"NORMAL", 0}, {"DARKER", 1}, {"DARK", 2}, {"BLACK", 3}});
+        pick("COLOR BLIND", "Moves the colors apart if you mix some of them up.", "solo_blind", {{"OFF", 0}, {"GREEN", 1}, {"RED", 2}, {"BLUE", 3}});
         break;
     case Page::Sound: {
+        volume("VOLUME", "How loud the whole game is.", FeatureSetting("solo_volume"), [](int down) { SetFeatureValue("solo_volume", down); });
+        volume("MUSIC", "How loud the music is, in the menus and in fights.", cps3recomp::MusicDown(), cps3recomp::SetMusicDown);
+        loud("HITS AND VOICES", "How loud hits, shouts and the announcer are.", "solo_effects");
+        loud("MENU SOUNDS", "How loud the buttons in the menus are.", "solo_menu_sounds");
         pick("FIGHT MUSIC", "The song in fights: the stage's own, or always the same one.", "fight_music",
              {{"ORIGINAL", 0}, {"ALEX AND KEN", 1}, {"NECRO, TWELVE", 2}, {"HUGO", 3}, {"CHUN-LI", 4}, {"RYU", 5}, {"IBUKI", 6}, {"MAKOTO", 7}, {"AKUMA", 8}, {"ELENA", 9},
               {"ORO AND SEAN", 10}, {"DUDLEY", 11}, {"YUN AND YANG", 12}, {"REMY", 13}, {"URIEN", 14}, {"GILL", 15}, {"Q", 16}});
-        pick("MENU MUSIC", "The song in the menus.", "solo_song", {{"SURPRISE ME", 0}, {"NEW YORK", 1}, {"DUDLEY", 2}, {"ELENA", 3}, {"MAKOTO", 4}, {"IBUKI", 5}});
-        loud("FIGHT SOUNDS", "How loud hits, shouts and the announcer are.", "solo_effects");
-        loud("MENU SOUNDS", "How loud the buttons in the menus are.", "solo_menu_sounds");
+        pick("MENU MUSIC", "The song in the menus.", "solo_song", {{"RANDOM", 0}, {"NEW YORK", 1}, {"DUDLEY", 2}, {"ELENA", 3}, {"MAKOTO", 4}, {"IBUKI", 5}});
+        pick("WORLD TOUR", FeatureSetting("solo_stage_audio") == 1 ? "No music in World Tour: only the sounds of the place itself." : "Music in World Tour, with the place's big sounds, like the trains.",
+             "solo_stage_audio", {{"MUSIC", 0}, {"PLACE ONLY", 1}});
         pick("SPEAKERS", "Mono plays the same on both sides: for one speaker, or one ear.", "solo_mono", {{"STEREO", 0}, {"MONO", 1}});
-        pick("SWITCHING AWAY", "What the game does when you go to another window.", "solo_away", {{"KEEPS GOING", 0}, {"GOES SILENT", 1}, {"PAUSES", 2}});
-        break;
-    }
-    case Page::Tools: {
-        pick("SPEED", "Practice slowly first, then speed up. Real fights stay as they are.", "solo_speed", {{"100%", 0}, {"90%", 1}, {"80%", 2}, {"70%", 3}, {"60%", 4}, {"50%", 5}, {"25%", 6}});
-        onOff("REWIND", "Hold R, or the left trigger, to run practice backwards.", "rewind");
-        onOff("SAVE A SPOT", "Press ] or hold the left shoulder to save. Backspace or a tap goes back to it.", "practice_point");
-        pick("PARTNER PARRIES", "How often your partner parries your attacks.", "dummy_parry", {{"NEVER", 0}, {"HALF THE TIME", 6}, {"ALWAYS", 1}});
-        onOff("PARTNER SHAKES STUN", "A dizzy partner fights to get out of it sooner.", "dummy_stun_mash");
-        pick("PARTNER'S LEVEL", "How well your partner plays when it is set to fight back.", "dummy_level", {{"RISES", 0}, {"1", 1}, {"2", 2}, {"3", 3}, {"4", 4}, {"5", 5}, {"6", 6}, {"7", 7}, {"8", 8}});
-        onOff("MOVE NUMBERS", "How fast each move is, and who can act first after it.", "frame_data");
-        const int drill = FeatureSetting("red_parry_drill") ? 1 : FeatureSetting("hit_confirm_drill") ? 2 : 0;
-        Row r;
-        r.label = "DRILL", r.value = std::array{"NONE", "RED PARRY", "HIT CONFIRM"}[static_cast<size_t>(drill)];
-        r.help = std::array{"Counts your tries at one skill.", "Block a hit, then parry the next one. It counts your tries.", "Your partner blocks at random. Go on with the combo only if you hit."}[static_cast<size_t>(drill)];
-        r.change = [drill](int by) {
-            const int next = (drill + by + 3) % 3;
-            SetFeatureValue("red_parry_drill", next == 1), SetFeatureValue("hit_confirm_drill", next == 2);
-        };
-        rows.push_back(r);
+        pick("OTHER WINDOW", "What the game does when you go to another window.", "solo_away", {{"KEEPS GOING", 0}, {"GOES SILENT", 1}, {"PAUSES", 2}});
         break;
     }
     case Page::Machine: {
-        pick("DIFFICULTY", "How hard arcade opponents are. Changes the fight, from the next run.", "board_difficulty",
+        pick("DIFFICULTY", "How hard arcade opponents are. From the next run.", "board_difficulty",
              {{"ORIGINAL", 0}, {"1 (EASIEST)", 1}, {"2", 2}, {"3", 3}, {"4", 4}, {"5", 5}, {"6", 6}, {"7", 7}, {"8 (HARDEST)", 8}});
-        pick("DAMAGE", "How much every hit takes. Changes the fight, from the next run.", "board_damage", {{"ORIGINAL", 0}, {"1 (LEAST)", 1}, {"2", 2}, {"3", 3}, {"4 (MOST)", 4}});
-        pick("CLOCK", "How fast the round's clock runs. Changes the fight, from the next run.", "board_timer", {{"ORIGINAL", 0}, {"1 (SLOWEST)", 1}, {"2", 2}, {"3", 3}, {"4 (FASTEST)", 4}});
+        pick("DAMAGE", "How much every hit takes. From the next run.", "board_damage", {{"ORIGINAL", 0}, {"1 (LEAST)", 1}, {"2", 2}, {"3", 3}, {"4 (MOST)", 4}});
+        pick("CLOCK", "How fast the round's clock runs. From the next run.", "board_timer", {{"ORIGINAL", 0}, {"1 (SLOWEST)", 1}, {"2", 2}, {"3", 3}, {"4 (FASTEST)", 4}});
         pick("ROUNDS", "How many rounds win a fight. From the next run.", "board_rounds_cpu", {{"ORIGINAL", 0}, {"WIN 1", 1}, {"WIN 2", 2}, {"WIN 3", 3}});
         const auto set = rows.back().change;
         rows.back().change = [set](int by) { // (sparring's too)
@@ -628,19 +639,17 @@ std::vector<SoloMenu::Row> SoloMenu::Rows(Page page) const {
     }
     case Page::Fun: {
         // (nothing here, or anywhere, makes a fight easier: the user, 2026-12-30. The board's own switches are the original's)
-        onOff("RIVAL'S BAR ALWAYS FULL", "Your opponent can use super arts all the time. Harder. Changes the fight.", "full_gauge_2");
-        onOff("RIVAL NEVER DIZZY", "Your opponent can not be stunned. Harder. Changes the fight.", "no_stun_2");
-        onOff("ONE HIT WINS", "Any hit ends the round, for both of you. Changes the fight.", "one_hit");
-        onOff("NO CLOCK", "The clock stands still. Changes the fight.", "infinite_time");
         pick("FIGHT SPEED", "How fast fights go. Your timing will not be the same as in the arcade.", "solo_tempo",
-             {{"NORMAL", 0}, {"A LITTLE FASTER", 3}, {"FAST", 4}, {"VERY FAST", 5}});
+             {{"NORMAL", 0}, {"FASTER", 3}, {"FAST", 4}, {"VERY FAST", 5}});
+        onOff("ONE HIT WINS", "Any hit ends the round, for both of you.", "one_hit");
+        onOff("NO CLOCK", "The clock stands still.", "infinite_time");
+        onOff("RIVAL FULL SUPER", "Harder: your opponent can use super arts all the time.", "full_gauge_2");
+        onOff("RIVAL NOT DIZZY", "Harder: your opponent never gets dizzy.", "no_stun_2");
         break;
     }
-    case Page::Buttons:
-    case Page::Directions: {
+    case Page::Buttons: {
         static constexpr const char *kAttacks[] = {"LIGHT PUNCH", "MEDIUM PUNCH", "HEAVY PUNCH", "LIGHT KICK", "MEDIUM KICK", "HEAVY KICK", "UP", "DOWN", "LEFT", "RIGHT"};
-        const bool ways = page == Page::Directions;
-        for (int i = ways ? 6 : 0; i < (ways ? 10 : 6); i++) {
+        for (int i = 0; i < 10; i++) {
             act(kAttacks[i], m_asking == i ? "Now press the one you want for it. Start (or Esc on a keyboard) leaves it as it was." : "Choose it, then press the key or button you want for it.", Do::None);
             rows.back().asks = i, rows.back().value = m_asking == i ? "PRESS IT" : buttonName ? buttonName(i) : "";
         }
@@ -655,35 +664,41 @@ std::vector<SoloMenu::Row> SoloMenu::Rows(Page page) const {
         }
         go("MOVE LIST", "Your fighter's special moves and how to do them.", Page::Moves);
         if (trial) {
+            pick("SPEED", "Slow it down to learn it, then speed it up again.", "solo_speed", {{"NORMAL", 0}, {"90%", 1}, {"80%", 2}, {"70%", 3}, {"60%", 4}, {"HALF", 5}, {"QUARTER", 6}});
             go("OPTIONS", "Sound, buttons and screen.", Page::Options);
             act("MAIN MENU", "Stop playing and go back to the main menu.", Do::Title);
             break;
         }
-        if (training) {
-            go("PARTNER AND DISPLAY", "What your partner does, and what is shown on the screen.", Page::Partner);
-            go("RECORDING", "Play your partner yourself, then practice against what you did.", Page::Recording);
-            pick("START OVER", "Press a button to start over. Left and right choose where.", "restart_at",
-                 {{"MIDDLE", 0}, {"LEFT CORNER", 2}, {"RIGHT CORNER", 3}, {"SIDES SWAPPED", 1}});
-            rows.back().act = Do::StartOver;
-        } else {
-            act("RESTART MATCH", "This match again, from round 1.", Do::Restart);
-        }
-        act("CHARACTER SELECT", training || sparring ? "Choose two fighters again." : "Start a new arcade run with another fighter.", Do::Select, !training);
+        act("RESTART MATCH", "This match again, from round 1.", Do::Restart);
+        act("CHANGE FIGHTERS", sparring ? "Choose two fighters again." : "Start a new arcade run with another fighter.", Do::Select, true);
         go("OPTIONS", "Sound, buttons and screen.", Page::Options);
-        act("MAIN MENU", "Stop playing and go back to the main menu.", Do::Title, !training);
+        act("MAIN MENU", "Stop playing and go back to the main menu.", Do::Title, true);
+        break;
+    case Page::Practising: // (practice's own: the session itself)
+        act("RESUME", "Back to practice.", Do::Close);
+        pick("RESET", "Press a button to put you both back. Left and right choose where.", "restart_at",
+             {{"MIDDLE", 0}, {"LEFT CORNER", 2}, {"RIGHT CORNER", 3}, {"SIDES SWAPPED", 1}});
+        rows.back().act = Do::StartOver;
+        go("MOVE LIST", "Your fighter's special moves and how to do them.", Page::Moves);
+        pick("SPEED", "Slow it down to learn something, then speed it up again.", "solo_speed", {{"NORMAL", 0}, {"90%", 1}, {"80%", 2}, {"70%", 3}, {"60%", 4}, {"HALF", 5}, {"QUARTER", 6}});
+        onOff("REWIND", "Hold R, or the left trigger, to go back in time.", "rewind");
+        onOff("SAVE A SPOT", "Save: ] or hold the left shoulder. Go back to it: Backspace or tap it.", "practice_point");
+        act("CHANGE FIGHTERS", "Choose two fighters again.", Do::Select);
+        go("OPTIONS", "Sound, buttons and screen.", Page::Options);
+        act("MAIN MENU", "Stop playing and go back to the main menu.", Do::Title);
         break;
     case Page::Partner: {
         // (what the partner does: one feature each, only one on at a time)
-        static constexpr std::pair<const char *, const char *> kDoes[] = {{"NOTHING", ""}, {"STAND", "dummy_stand"}, {"CROUCH", "dummy_crouch"}, {"JUMP", "dummy_jump"}, {"JUMP HIGH", "dummy_super_jump"}, {"FIGHT BACK", "dummy_computer"}};
+        static constexpr std::pair<const char *, const char *> kDoes[] = {{"STAND", ""}, {"CROUCH", "dummy_crouch"}, {"JUMP", "dummy_jump"}, {"HIGH JUMP", "dummy_super_jump"}, {"FIGHT", "dummy_computer"}};
         int at = 0;
         for (int i = 1; i < static_cast<int>(std::size(kDoes)); i++) {
             at = FeatureSetting(kDoes[i].second) ? i : at;
         }
         Row r;
         const bool plays = FeatureSetting("dummy_replay") || FeatureSetting("dummy_replay_any");
-        r.label = "PARTNER", r.value = plays ? "YOUR RECORDING" : kDoes[at].first, r.help = "What your partner does.";
+        r.label = "ACTION", r.value = plays ? "RECORDING" : kDoes[at].first, r.help = "What your partner does.";
         r.change = [at](int by) {
-            SetFeatureValue("dummy_replay", 0), SetFeatureValue("dummy_replay_any", 0);
+            SetFeatureValue("dummy_replay", 0), SetFeatureValue("dummy_replay_any", 0), SetFeatureValue("dummy_stand", 0); // (stand: what it does by itself; it had its own choice before)
             const int n = static_cast<int>(std::size(kDoes)), next = (at + by + n) % n;
             for (int i = 1; i < n; i++) {
                 if (i != next && FeatureSetting(kDoes[i].second)) {
@@ -695,11 +710,15 @@ std::vector<SoloMenu::Row> SoloMenu::Rows(Page page) const {
             }
         };
         rows.push_back(r);
-        pick("BLOCKING", "Whether your partner blocks your attacks.", "dummy_guard", {{"NEVER", 0}, {"ALWAYS", 1}, {"AFTER A HIT", 2}, {"SOMETIMES", 3}});
+        if (at == static_cast<int>(std::size(kDoes)) - 1 && !plays) {
+            pick("LEVEL", "How well it fights. 8 is the best.", "dummy_level", {{"RISES", 0}, {"1", 1}, {"2", 2}, {"3", 3}, {"4", 4}, {"5", 5}, {"6", 6}, {"7", 7}, {"8", 8}});
+        }
+        pick("BLOCK", "Whether it blocks your attacks.", "dummy_guard", {{"NEVER", 0}, {"ALWAYS", 1}, {"AFTER A HIT", 2}, {"SOMETIMES", 3}});
+        pick("PARRY", "Whether it parries your attacks.", "dummy_parry", {{"NEVER", 0}, {"SOMETIMES", 6}, {"ALWAYS", 1}});
         { // (never, after so many blocked, or after one, half the time: two features)
             const int on = FeatureSetting("dummy_guard_action"), hits = std::clamp(FeatureSetting("dummy_red_after"), 0, 7), now = on == 0 ? 0 : on == 2 ? 9 : 1 + hits;
             Row red;
-            red.label = "RED PARRIES", red.help = "Whether your partner blocks, then parries the hit after that.";
+            red.label = "RED PARRY", red.help = "It blocks some hits of your combo, then parries the next one.";
             red.value = now == 0 ? "NEVER" : now == 9 ? "SOMETIMES" : now == 1 ? "AFTER 1 BLOCK" : "AFTER " + std::to_string(now) + " BLOCKS";
             red.change = [now](int by) {
                 const int next = (now + by + 10) % 10;
@@ -707,17 +726,24 @@ std::vector<SoloMenu::Row> SoloMenu::Rows(Page page) const {
             };
             rows.push_back(red);
         }
-        pick("GETS UP", "How your partner gets up after being knocked down.", "dummy_getup", {{"SLOWLY", 0}, {"QUICKLY", 1}, {"EITHER WAY", 2}});
-        pick("THROW ESCAPES", "How often your partner breaks out of your throws.", "dummy_tech", {{"NEVER", 0}, {"HALF THE TIME", 6}, {"ALWAYS", 1}});
-        go("ANSWERS", "What your partner does right after blocking or being hit.", Page::Answers);
-        go("HEALTH AND SUPER", "How much health and super you both have, and stun.", Page::Levels);
-        go("ON THE SCREEN", "Damage, button presses, hit boxes, parry timing and more.", Page::Screen);
+        pick("GET UP", "How fast it gets up after a knockdown.", "dummy_getup", {{"SLOW", 0}, {"FAST", 1}, {"SOMETIMES FAST", 2}});
+        pick("ESCAPE THROWS", "Whether it breaks out of your throws.", "dummy_tech", {{"NEVER", 0}, {"SOMETIMES", 6}, {"ALWAYS", 1}});
+        pick("WHEN DIZZY", "Whether it fights to get out of being dizzy.", "dummy_stun_mash", {{"WAITS", 0}, {"SHAKES IT OFF", 1}});
+        const int drill = FeatureSetting("red_parry_drill") ? 1 : FeatureSetting("hit_confirm_drill") ? 2 : 0;
+        Row d;
+        d.label = "COUNT TRIES", d.value = std::array{"OFF", "RED PARRY", "HIT CONFIRM"}[static_cast<size_t>(drill)];
+        d.help = std::array{"Counts your tries at one skill.", "Block a hit, then parry the next one. It counts your tries.", "Your partner blocks at random. Go on with the combo only if you hit."}[static_cast<size_t>(drill)];
+        d.change = [drill](int by) {
+            const int next = (drill + by + 3) % 3;
+            SetFeatureValue("red_parry_drill", next == 1), SetFeatureValue("hit_confirm_drill", next == 2);
+        };
+        rows.push_back(d);
         break;
     }
     case Page::Answers: {
-        pick("WHEN", "Your partner answers as soon as it can move again. Being thrown or knocked down counts as a hit.", "dummy_reversal",
+        pick("HIT BACK", "Whether your partner attacks right after blocking you or being hit.", "dummy_reversal",
              {{"NEVER", 0}, {"AFTER BLOCKING", 1}, {"AFTER A HIT", 2}, {"AFTER BOTH", 3}});
-        std::vector<std::pair<std::string, int>> can = {{"YOUR RECORDING", 0}};
+        std::vector<std::pair<std::string, int>> can = {{"RECORDING", 0}};
         for (int n = 1; n <= 22 && g_solo.answerName; n++) { // (this fighter's: solo_answers.cpp)
             if (std::string name = g_solo.answerName(n); !name.empty()) {
                 can.emplace_back(std::move(name), n);
@@ -728,21 +754,21 @@ std::vector<SoloMenu::Row> SoloMenu::Rows(Page page) const {
             at = can[n].second == FeatureSetting("dummy_answer") ? n : at;
         }
         Row r;
-        r.label = "WITH", r.value = can[at].first, r.help = at ? "It comes out as soon as your partner can move. A super needs a super bar." : "What you recorded in the slot you chose.";
+        r.label = "MOVE", r.value = can[at].first, r.help = at ? "It comes out as soon as your partner can move. A super needs a super bar." : "What you recorded in the slot you chose.";
         r.change = [can, at](int by) { SetFeatureValue("dummy_answer", can[(at + can.size() + static_cast<size_t>(by + 1) - 1) % can.size()].second); };
         rows.push_back(r);
-        pick("STRENGTH", "Which button it uses for a special move. EX needs some of the super bar.", "dummy_answer_strength", {{"HEAVY", 0}, {"MEDIUM", 2}, {"LIGHT", 1}, {"EX", 3}});
-        pick("HOW SOON", "At once, or a little later, so you have to wait for it. 60 steps are one second.", "dummy_answer_wait", {{"AT ONCE", 0}, {"5 STEPS LATER", 1}, {"10 STEPS LATER", 2}, {"20 STEPS LATER", 3}, {"IT CHANGES", 4}});
-        pick("HOW OFTEN", "Sometimes: half the time, so you have to watch for it.", "dummy_reversal_random", {{"EVERY TIME", 0}, {"SOMETIMES", 1}});
+        pick("STRENGTH", "How strong a special move is. EX uses some of the super bar.", "dummy_answer_strength", {{"HEAVY", 0}, {"MEDIUM", 2}, {"LIGHT", 1}, {"EX", 3}});
+        pick("DELAY", "How long it waits first. 60 frames are one second.", "dummy_answer_wait", {{"NONE", 0}, {"5 FRAMES", 1}, {"10 FRAMES", 2}, {"20 FRAMES", 3}, {"RANDOM", 4}});
+        pick("HOW OFTEN", "Sometimes means half the time, so you have to watch for it.", "dummy_reversal_random", {{"ALWAYS", 0}, {"SOMETIMES", 1}});
         break;
     }
     case Page::Screen: { // (practice's own: what a fight has too is on Options' page)
-        onOff("BUTTON PRESSES", "Every direction and button you press, and how long you hold it (60 is one second).", "input_display");
+        onOff("YOUR BUTTONS", "Every direction and button you press, and for how long (60 is one second).", "input_display");
         onOff("DAMAGE", "How much each combo took.", "damage_readout");
-        onOff("HIT DETAILS", "How your partner blocked, and how long until they land when they are in the air (60 is one second).", "hit_details");
+        onOff("BLOCK INFO", "How your partner blocked, and how soon it lands from a jump (60 is one second).", "hit_details");
         Row r;
         const int at = (FeatureSetting("hit_boxes") ? 1 : 0) + (FeatureSetting("reach_line") ? 2 : 0);
-        r.label = "HIT BOXES", r.value = std::array{"OFF", "ON", "REACH ONLY", "BOTH"}[static_cast<size_t>(at)];
+        r.label = "HIT BOXES", r.value = std::array{"OFF", "ON", "REACH", "BOTH"}[static_cast<size_t>(at)];
         r.help = std::array{"Red hits, blue can be hit. Reach shows how far your attack goes.", "Red hits, blue can be hit.", "How far your attack goes, and how much it missed by.", "The boxes, and how far your attack goes."}[static_cast<size_t>(at)];
         r.change = [at](int by) {
             const int next = (at + by + 4) % 4;
@@ -752,7 +778,7 @@ std::vector<SoloMenu::Row> SoloMenu::Rows(Page page) const {
         { // (two features)
             const int now = FeatureSetting("bar_numbers") ? 2 : FeatureSetting("stun_readout") ? 1 : 0;
             Row n;
-            n.label = "NUMBERS", n.value = std::array{"OFF", "STUN", "ALL"}[static_cast<size_t>(now)];
+            n.label = "BAR NUMBERS", n.value = std::array{"OFF", "STUN", "ALL"}[static_cast<size_t>(now)];
             n.help = "Health, super and stun as numbers. A full stun bar makes a fighter dizzy.";
             n.change = [now](int by) {
                 const int next = (now + by + 3) % 3;
@@ -760,17 +786,18 @@ std::vector<SoloMenu::Row> SoloMenu::Rows(Page page) const {
             };
             rows.push_back(n);
         }
-        onOff("CHARGE", "How long you have held back or down for a charge move. Green is ready. Chun-Li's kick presses too.", "charge_readout");
+        onOff("CHARGE TIMER", "For moves where you hold back or down first. Green means ready.", "charge_readout");
         onOff("PARRY TIMING", "Whether your parry was too early or too late.", "parry_readout");
         onOff("MOVE TIMELINE", "A bar that shows each part of a move: starting, hitting, recovering.", "frame_meter");
+        onOff("MOVE SPEED", "How fast each move is, and who can act first after it.", "frame_data");
         break;
     }
     case Page::Levels: {
-        onOff("HEALTH REFILLS", "Health fills up again after each combo.", "health_refill");
-        pick("YOUR HEALTH", "Where your health stays.", "practice_life", {{"FULL", 0}, {"HALF", 1}, {"A QUARTER", 2}});
-        pick("PARTNER'S HEALTH", "Where your partner's health stays.", "practice_life_2", {{"FULL", 0}, {"HALF", 1}, {"A QUARTER", 2}});
+        onOff("REFILL HEALTH", "Health fills up again after each combo.", "health_refill");
+        pick("YOUR HEALTH", "How much health you have.", "practice_life", {{"FULL", 0}, {"HALF", 1}, {"A QUARTER", 2}});
+        pick("THEIR HEALTH", "How much health your partner has.", "practice_life_2", {{"FULL", 0}, {"HALF", 1}, {"A QUARTER", 2}});
         const auto bars = [&](const char *label, const char *help, const char *feature) {
-            pick(label, help, feature, {{"AS IN A FIGHT", 0}, {"EMPTY", 1}, {"ONE BAR", 2}, {"TWO BARS", 3}, {"ALWAYS FULL", 4}});
+            pick(label, help, feature, {{"NORMAL", 0}, {"EMPTY", 1}, {"ONE BAR", 2}, {"TWO BARS", 3}, {"ALWAYS FULL", 4}});
             if (FeatureSetting("gauge_refill")) { // (from before each had its own)
                 rows.back().value = "ALWAYS FULL";
                 rows.back().change = [](int by) {
@@ -780,9 +807,9 @@ std::vector<SoloMenu::Row> SoloMenu::Rows(Page page) const {
             }
         };
         bars("YOUR SUPER", "How much of your super bar you have.", "practice_bars");
-        bars("PARTNER'S SUPER", "How much of the super bar your partner has.", "practice_bars_2");
-        onOff("SUPER NEVER ENDS", "For supers that last a while, like Yun's Genei Jin.", "practice_art_time");
-        pick("PARTNER'S STUN", "A stunned fighter can not move for a moment.", "practice_stun", {{"AS IN A FIGHT", 0}, {"NEVER", 1}, {"THE NEXT HIT", 2}});
+        bars("THEIR SUPER", "How much of the super bar your partner has.", "practice_bars_2");
+        onOff("ENDLESS SUPER", "Supers that run on a timer, like Yun's Genei Jin, never run out.", "practice_art_time");
+        pick("THEIR STUN", "A dizzy fighter can not move for a moment.", "practice_stun", {{"NORMAL", 0}, {"NEVER DIZZY", 1}, {"NEXT HIT", 2}});
         break;
     }
     case Page::Recording: {
@@ -794,24 +821,24 @@ std::vector<SoloMenu::Row> SoloMenu::Rows(Page page) const {
         };
         const int slot = std::clamp(FeatureSetting("dummy_slot"), 0, 7);
         const bool some = g_solo.recorded && g_solo.recorded(slot);
-        act(some ? "RECORD AGAIN" : "RECORD", "You control your partner. It starts after 3 seconds. Pause when you are done, 20 seconds at most.", Do::Record);
+        act(some ? "RECORD AGAIN" : "RECORD", "You play your partner for up to 20 seconds. Starts after 3 seconds. Pause to stop.", Do::Record);
         Row which;
         which.label = "SLOT", which.value = length(slot), which.help = "You can keep eight recordings.";
         which.change = [slot](int by) { SetFeatureValue("dummy_slot", (slot + by + 8) % 8); };
         rows.push_back(which);
         Row r;
         const int plays = FeatureSetting("dummy_replay_any") ? (FeatureSetting("dummy_replay_order") ? 3 : 2) : FeatureSetting("dummy_replay") ? 1 : 0;
-        r.label = "PLAY IT", r.value = std::array{"NEVER", "OVER AND OVER", "ANY SLOT", "IN ORDER"}[static_cast<size_t>(plays)];
-        r.help = std::array{"Your partner does not play it by itself.", "Your partner does what you recorded, again and again.", "Each time one of your recordings, so you do not know what is coming.", "All your recordings, one after the other."}[static_cast<size_t>(plays)];
+        r.label = "PLAY", r.value = std::array{"OFF", "THIS SLOT", "RANDOM SLOT", "ALL IN ORDER"}[static_cast<size_t>(plays)];
+        r.help = std::array{"Your partner does not play a recording.", "Your partner does what you recorded, again and again.", "Each time one of your recordings, so you do not know what is coming.", "All your recordings, one after the other."}[static_cast<size_t>(plays)];
         r.change = [plays](int by) {
             const int next = (plays + by + 4) % 4;
             SetFeatureValue("dummy_replay", next == 1), SetFeatureValue("dummy_replay_any", next >= 2), SetFeatureValue("dummy_replay_order", next == 3);
         };
         rows.push_back(r);
-        pick("BEGINS", "At your first press, or with the waiting before it too.", "dummy_replay_start", {{"FIRST PRESS", 0}, {"AS RECORDED", 1}});
-        pick("WAITS", "How long before it plays again.", "dummy_replay_wait", {{"1 SECOND", 0}, {"NOT AT ALL", 1}, {"3 SECONDS", 2}, {"IT CHANGES", 3}});
-        pick("THIS SLOT", "How often this slot comes up when any slot can.", "dummy_often_" + std::to_string(slot + 1), {{"AS THE OTHERS", 0}, {"TWICE AS OFTEN", 1}, {"FOUR TIMES", 2}, {"NEVER", 3}});
-        act("CLEAR THIS SLOT", some ? "Empties the slot you chose." : "The slot you chose is empty.", Do::ClearSlot);
+        pick("SKIP THE WAIT", "Leaves out the time before your first button press.", "dummy_replay_start", {{"ON", 0}, {"OFF", 1}});
+        pick("PAUSE BETWEEN", "How long before it plays again.", "dummy_replay_wait", {{"1 SECOND", 0}, {"NONE", 1}, {"3 SECONDS", 2}, {"RANDOM", 3}});
+        pick("HOW OFTEN", "How often this slot comes up when PLAY is on RANDOM SLOT.", "dummy_often_" + std::to_string(slot + 1), {{"NORMAL", 0}, {"MORE", 1}, {"MOST", 2}, {"NEVER", 3}});
+        act("ERASE SLOT", some ? "Empties the slot you chose." : "The slot you chose is empty.", Do::ClearSlot);
         break;
     }
     case Page::Again:
@@ -850,6 +877,7 @@ bool SoloMenu::Still() { // (something is on its way: nothing is pressed faster 
         values |= !row.value.empty();
         roomy |= row.label.size() > 16 && !row.value.empty();
     }
+    values |= GroupsOf(page) != nullptr, roomy |= GroupsOf(page) != nullptr; // (all pages alike)
     o.wide = page == Page::Again ? 252 : ui::Overlaid::Wide(page == Page::Moves, values, roomy); // (the winner's face stays seen)
     if (m_stack.front().page == Page::Pause) { // (nothing moves there, so nothing is waited for: the user, 2026-12-30, "no animation in the pause menus")
         return false;
@@ -973,16 +1001,6 @@ void SoloMenu::Show() {
         case Page::Practice: m_show.Go(To::Practice, from); break;
         case Page::Trials: m_show.Go(To::Trials, from); break;
         case Page::Options: m_show.Go(To::Options, from); break;
-        case Page::Buttons: m_show.Go(To::Buttons, from); break;
-        case Page::Directions: m_show.Go(To::Directions, from); break;
-        case Page::Advanced: m_show.Go(To::Advanced, from); break;
-        case Page::Picture: m_show.Go(To::Picture, from); break;
-        case Page::Colour: m_show.Go(To::Colour, from); break;
-        case Page::FightScreen: m_show.Go(To::FightScreen, from); break;
-        case Page::Sound: m_show.Go(To::Sound, from); break;
-        case Page::Tools: m_show.Go(To::Tools, from); break;
-        case Page::Machine: m_show.Go(To::Machine, from); break;
-        case Page::Fun: m_show.Go(To::Fun, from); break;
         default: m_show.Go(To::Quit); break;
         }
         m_shown = place.page;
@@ -991,6 +1009,11 @@ void SoloMenu::Show() {
     for (const Row &row : rows) {
         lines.push_back({row.label, row.help, row.value, static_cast<bool>(row.change), row.level, row.letters, row.at, row.stage});
     }
+    std::vector<std::string> names;
+    for (int i = 0; GroupsOf(place.page) && i < kGroups; i++) {
+        names.push_back(GroupsOf(place.page)[i].name);
+    }
+    m_show.Groups(std::move(names), m_optionGroup);
     m_show.Rows(std::move(lines), place.row);
 }
 void SoloMenu::PressTitle(unsigned buttons) {
@@ -1028,6 +1051,9 @@ void SoloMenu::PressTitle(unsigned buttons) {
         const Row &row = rows[static_cast<size_t>(std::clamp(place.row, 0, n - 1))];
         if (down) {
             place.row = (place.row + down + n) % n;
+            m_show.Say(ui::Sound::Move);
+        } else if (GroupsOf(place.page) && place.row == 0 && (buttons & recomp::kMenuConfirm)) { // (a button on the names: into this page)
+            place.row = 1;
             m_show.Say(ui::Sound::Move);
         } else if (row.change) {
             row.change(across ? across : 1);
@@ -1113,6 +1139,10 @@ void SoloMenu::Press(unsigned buttons) {
         m_blip = Blip::Move;
         return;
     }
+    if (GroupsOf(m_stack.back().page) && place.row == 0 && (buttons & recomp::kMenuConfirm)) { // (a button on the names: into this page)
+        place.row = 1, m_blip = Blip::Move;
+        return;
+    }
     const Row &row = rows[static_cast<size_t>(std::clamp(place.row, 0, n - 1))];
     if (row.change && !((buttons & recomp::kMenuConfirm) && row.act != Do::None)) { // (START OVER has both: left and right choose where)
         row.change(by);
@@ -1173,11 +1203,17 @@ void SoloMenu::Draw(uint32_t *pixels, int width, int height) const {
             add(move.name ? move.name : "", move.input ? move.input : "", false);
         }
         o.fighter = who.key;
-        o.input = [](uint32_t *px, int x, int at, const std::string &input) { Input(Paper{px, ui::kWide, ui::kHigh}, x, at + 1, input); };
+        o.input = [dark = o.full](uint32_t *px, int x, int at, const std::string &input) { Input(Paper{px, ui::kWide, ui::kHigh}, x, at + 1, input, dark); };
         o.help = "P is any punch, K any kick. Facing left? Swap left and right.\nLeft and right on the stick show another fighter.";
     } else {
         for (const Row &row : Rows(place.page)) {
             o.rows.push_back({row.label, row.help, row.value, static_cast<bool>(row.change), row.level, row.letters, row.at, row.stage});
+        }
+        if (GroupsOf(m_stack.back().page)) { // (the first row is drawn at the top, all the groups in it)
+            for (int i = 0; i < kGroups; i++) {
+                o.groups.push_back(GroupsOf(place.page)[i].name);
+            }
+            o.group = place.page == Page::Options ? m_optionGroup : m_group;
         }
         if (m_stack.size() == 1) {
             o.result = m_result;

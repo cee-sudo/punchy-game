@@ -1,8 +1,8 @@
-0.5.8
-Practice: 19 trials for Ryu, each built around one thing to learn, like a combo or a parry
-Practice: your partner blocks and red parries whole combos, not only the first hit
-Practice: many more answers for your partner: charge moves, air moves, sweeps, dashes and jumps
-Practice: eight recordings instead of three, played in order or at random
+0.5.9
+Pause: You still see the fight, only darker
+Practice and Options: Every setting one step away, with simpler names
+Practice: Start pauses too
+Drills: The new name of Trials. Play Ryu or Ken against Ken, Chun-Li or Yun
 # Unfinished
 Sparring: bots from Fightcade replays, meant to play like their characters
 World Tour: inspired by the one in Alpha 3, with stages rebuilt in 3D. New York is the only one so far

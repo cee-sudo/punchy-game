@@ -331,6 +331,7 @@ struct SoloTrial { // (a trial, for the menus: games/sfiii3/src/solo_trials.cpp)
     const char *name = "", *help = "";
     int often = 0;        // how many in a row clear it
     bool cleared = false;
+    const char *against = ""; // the opponent's key
 };
 struct Solo {
     void (*trial)(Machine &) = nullptr;        // the trial chosen (the feature solo_trial), from the menus
@@ -421,6 +422,21 @@ struct HudLine {
 };
 void SetHud(std::vector<HudLine> lines);
 const std::vector<HudLine> &Hud();
+// solo: what a drill shows over the fight, in the menus' look (port/solo_ui.cpp draws it)
+struct SoloBars {
+    std::string name;               // (empty: nothing is shown)
+    std::vector<std::string> steps; // (1-9 an arrow, buttons by their letters, the rest words)
+    int at = -1;                    // how many of the steps are lit
+    int row = 0, often = 0;         // done in a row, and how many it takes
+    std::string side;               // ... or a word there instead
+    std::string word;               // how a try went
+    bool good = false;
+    std::string note;               // a line at the bottom
+    int came = 99, told = 99;       // frames since the bars came, and since the word did (99: they stand)
+    bool operator==(const SoloBars &) const = default;
+};
+void SetBars(SoloBars bars);
+const SoloBars &Bars();
 uint64_t HudSerial(); // (goes up when the lines change)
 
 // Rectangles the game's sources want drawn over the picture (hit boxes and the like): an outline and a fill

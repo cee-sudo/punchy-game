@@ -1319,9 +1319,9 @@ int RunWindowed(Port &port) {
                         SDL_PushEvent(&made);
                     } else if (key == 'p' || key == 'k' || key == 'n' || key == 'o') {
                         scriptedButton = key == 'p' ? kPunch1 : key == 'k' ? kKick1 : key == 'o' ? kCoin : kDown; // (solo: player 1's light punch, light kick, coin (Back) or down, for a pass)
-                    } else if ((key == 'y' && at < end) || key == 't') { // (t: Tab)
+                    } else if ((key == 'y' && at < end) || key == 't' || key == 'R') { // (t: Tab, R: Return)
                         // (solo: yK, the keyboard's key K pressed and let go, for the button setup)
-                        const std::string name = key == 't' ? "Tab" : std::string(1, left[at++]);
+                        const std::string name = key == 't' ? "Tab" : key == 'R' ? "Return" : std::string(1, left[at++]);
                         for (const bool down : {true, false}) {
                             SDL_Event made{};
                             made.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
@@ -1434,6 +1434,8 @@ int RunWindowed(Port &port) {
                 } else if (recomp::sdl::MenuKey(ev.key.scancode, !KeyBound(SDL_SCANCODE_TAB))) {
                     // (Esc, F1, a phone's Back, Tab unless the game has it)
                     toggleMenu();
+                } else if (ev.key.scancode == SDL_SCANCODE_RETURN && !ev.key.repeat && !(ev.key.mod & SDL_KMOD_ALT) && !KeyBound(ev.key.scancode) && port.StartPauses()) {
+                    toggleMenu(); // (solo: as Start on a controller)
                 } else if (KeyBound(ev.key.scancode)) {
                     // (a key the player has given to the game does only that)
                 } else if (!port.menu.IsOpen() && port.PracticeOn() && (ev.key.scancode == SDL_SCANCODE_BACKSPACE || ev.key.scancode == SDL_SCANCODE_RIGHTBRACKET)) {
@@ -1494,7 +1496,9 @@ int RunWindowed(Port &port) {
                 }
                 break;
             case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
-                if (!port.menu.IsOpen() && Shoulder(ev.gbutton.button) && ZoomHeld(SDL_GetGamepadFromID(ev.gbutton.which))) {
+                if (ev.gbutton.button == SDL_GAMEPAD_BUTTON_START && port.StartPauses()) {
+                    toggleMenu(); // (solo: Start does nothing in a fight: there it is the pause button)
+                } else if (!port.menu.IsOpen() && Shoulder(ev.gbutton.button) && ZoomHeld(SDL_GetGamepadFromID(ev.gbutton.which))) {
                     port.zoom.Press(ev.gbutton.button == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER ? 1 : 0);
                     stickWaiting = false;
                 } else if (!port.menu.IsOpen() && ev.gbutton.button == SDL_GAMEPAD_BUTTON_RIGHT_STICK &&

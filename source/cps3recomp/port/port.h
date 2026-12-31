@@ -319,6 +319,7 @@ struct Port {
         uint16_t heldAtReplay[cps3recomp::Machine::kMaxPlayers] = {};
     } practice;
     bool PracticeOn() const;
+    bool StartPauses() const; // solo: a fight is on, and Start is free
     void PracticeSet();
     bool PracticeBack();                   // (false: no point set)
     bool PracticeReplay();                 // (false: no point set)

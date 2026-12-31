@@ -383,6 +383,18 @@ void SetHud(std::vector<HudLine> lines) {
 const std::vector<HudLine> &Hud() {
     return g_hud;
 }
+namespace {
+    SoloBars g_bars;
+} // namespace
+void SetBars(SoloBars bars) {
+    if (bars != g_bars) {
+        g_bars = std::move(bars);
+        g_hudSerial++;
+    }
+}
+const SoloBars &Bars() {
+    return g_bars;
+}
 uint64_t HudSerial() {
     return g_hudSerial;
 }

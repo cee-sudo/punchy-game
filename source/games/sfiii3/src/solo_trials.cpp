@@ -13,8 +13,6 @@
 #include "session.h"
 #include "system.h"
 
-#include "../../../cps3recomp/port/solo_signs.h"
-
 #include <algorithm>
 #include <array>
 #include <cstdio>
@@ -56,8 +54,18 @@ struct Trial {
     const char *shown; // what does the trial: way.buttons.frames, a space between
     int often;         // how many in a row
     const char *miss;  // what to do about it, when it goes wrong
+    const char *why = ""; // what it is good for against this one: from what people do in the replays (docs/knowledge/MATCHUPS.md)
 };
-constexpr int kKen = 11, kChun = 16, kRyu = 2;
+constexpr int kKen = 11, kChun = 16, kRyu = 2, kYun = 3;
+constexpr const char *kKeys[] = {"gill", "alex", "ryu", "yun", "dudley", "necro", "hugo", "ibuki", "elena", "oro", "yang", "ken", "sean", "urien", "gouki", "shin", "chunli", "makoto", "q", "twelve", "remy"}; // (by number)
+int NumberOf(const char *key) {
+    for (size_t i = 0; i < std::size(kKeys); i++) {
+        if (!strcmp(key, kKeys[i])) {
+            return static_cast<int>(i);
+        }
+    }
+    return kRyu;
+}
 constexpr uint16_t LP = kPunch1, MP = kPunch2, HP = kPunch3, LK = kKick1, MK = kKick2, HK = kKick3;
 const std::vector<Trial> &All() {
     static const std::vector<Trial> all = {
@@ -66,6 +74,37 @@ const std::vector<Trial> &All() {
     // (the checks, to find a trial's timing: other presses, another distance, other things done by the partner)
     static const std::vector<Trial> tried = [] {
         std::vector<Trial> out = all;
+        // (tools/drills/run.py tries one that is not in the list: me|kind|art|partner|its art|apart|steps|does|other|shown|often, a step: words,which,button,stance;)
+        if (const char *spec = getenv("SOLO_TRIAL_SPEC")) {
+            static std::vector<std::string> parts;
+            for (const char *from = spec;; from++) {
+                const char *end = strchr(from, '|');
+                parts.push_back(end ? std::string(from, end) : std::string(from));
+                if (!end) {
+                    break;
+                }
+                from = end;
+            }
+            parts.resize(11);
+            const auto number = [&](size_t i) { return atoi(parts[i].c_str()); };
+            static std::vector<std::array<std::string, 4>> words;
+            std::array<std::string, 4> word;
+            size_t field = 0;
+            for (const char c : parts[6]) {
+                if (c == ';') {
+                    words.push_back(word), word = {}, field = 0;
+                } else if (c == ',') {
+                    field = std::min<size_t>(field + 1, 3);
+                } else {
+                    word[field] += c;
+                }
+            }
+            Trial one{"spec", parts[0].c_str(), static_cast<Kind>(number(1)), "SPEC", "", number(2), number(3), number(4), number(5), {}, parts[7].c_str(), parts[8].c_str(), parts[9].c_str(), std::max(number(10), 1), "MISS"};
+            for (const auto &w : words) {
+                one.steps.push_back({w[0].c_str(), {atoi(w[1].c_str()), static_cast<uint16_t>(atoi(w[2].c_str())), atoi(w[3].c_str())}});
+            }
+            out.insert(out.begin(), one);
+        }
         if (const char *which = getenv("SOLO_TRIAL"); which && atoi(which) < static_cast<int>(out.size())) {
             Trial &one = out[static_cast<size_t>(atoi(which))];
             one.shown = getenv("SOLO_TRIAL_SHOWN") ? getenv("SOLO_TRIAL_SHOWN") : one.shown;
@@ -85,6 +124,7 @@ struct State {
     int phase = 0;      // 0 to be placed, 1 going, 2 the end shown
     int tick = 0;       // frames of the phase
     int calm = 0;       // frames both have done nothing
+    int placed = 0, meAt = 0, itAt = 0; // frames they have been put where it begins, and where they were then
     int wait = 0;       // ... before the partner begins
     bool guards = false, other = false;
     size_t at = 0;      // steps done
@@ -212,7 +252,7 @@ void Steps(const Trial &one, int which, fight::Doing itNow) {
     if (t.struckIt) {
         const bool guarded = itNow == fight::Doing::GuardStun;
         if (Told()) {
-            fprintf(stderr, "\nhit: which %d button %x stance %d guarded %d, tick %d\n", which, t.pressed, t.stance, guarded, t.tick);
+            fprintf(stderr, "\nhit: which %d button %x stance %d guarded %d, tick %d, picture %04x\n", which, t.pressed, t.stance, guarded, t.tick, static_cast<unsigned>(Ram32(sfiii3::kPlayer[0] + sfiii3::kAnimation) & 0xFFFF));
         }
         if (guarded) {
             if (one.kind != kConfirm) {
@@ -222,7 +262,7 @@ void Steps(const Trial &one, int which, fight::Doing itNow) {
         } else if (t.at < one.steps.size() && Is(one.steps[t.at].move, which)) {
             t.at++, t.since = 0, t.chained = true;
         } else if (t.at == 0 || !Is(one.steps[t.at - 1].move, which)) { // (more hits of the same move are part of it)
-            End(false, "THAT WAS ANOTHER MOVE");
+            End(false, t.at == 0 && one.steps[0].move.stance == 8 && t.stance != 8 ? "THE JUMP KICK DID NOT TOUCH" : "THAT WAS ANOTHER MOVE");
         } else {
             t.since = 0;
         }
@@ -253,6 +293,9 @@ void Run(const Trial &one, Machine &m) {
     if (doing == 4 && (lastDoing != 4 || which != lastWhich || animation != lastAnimation || cell < lastCell)) {
         t.came = which; // (a move begun: with the last button pressed; what is pressed during it is the next one's)
         t.pressed = t.nextPressed, t.stance = t.nextStance;
+        if (Told() && t.phase == 1) {
+            fprintf(stderr, "\nbegan: which %d button %x picture %04x tick %d at %d %d high %d, it %d %04x\n", which, t.pressed, static_cast<unsigned>(animation & 0xFFFF), t.tick, Word(me + sfiii3::kX), Word(it + sfiii3::kX), high, Ram16(it + sfiii3::kDoing), static_cast<unsigned>(Ram32(it + sfiii3::kAnimation) & 0xFFFF));
+        }
     }
     lastWhich = which, lastDoing = doing, lastAnimation = animation, lastCell = cell;
     switch (t.phase) {
@@ -263,7 +306,15 @@ void Run(const Trial &one, Machine &m) {
             break;
         }
         const int middle = 512;
+        // (the picture's edge holds them back until it has scrolled there: put again until neither moves any more. Without it, a try after a hit began up to 57 px too near, 2026-12-30)
+        const int meAt = Word(me + sfiii3::kX), itAt = Word(it + sfiii3::kX);
         SetRam16(me + sfiii3::kX, static_cast<uint16_t>(middle - one.apart / 2)), SetRam16(it + sfiii3::kX, static_cast<uint16_t>(middle + one.apart - one.apart / 2));
+        const bool settled = t.placed > 1 && meAt == t.meAt && itAt == t.itAt;
+        t.meAt = meAt, t.itAt = itAt;
+        if (!settled && ++t.placed < 90) {
+            break;
+        }
+        t.placed = 0;
         t.phase = 1, t.tick = 0, t.at = 0, t.chained = t.blocked = false, t.parries = 0, t.since = 0, t.came = -1, t.calm = 0, t.hit = false;
         t.wait = t.showing ? 40 : one.does[0] ? Dice(50, 130) : 0;
         t.guards = one.kind == kConfirm && (Dice(0, 99) < 50);
@@ -299,15 +350,16 @@ void Run(const Trial &one, Machine &m) {
             t.since = t.parried ? 0 : t.since;
         } else if (one.kind == kAntiAir && t.other) { // (not the jump: only not to be hit)
             if (t.struckMe && meNow != fight::Doing::GuardStun) {
-                End(false, "THAT WAS THE FIREBALL");
+                End(false, "THAT WAS THE OTHER ONE");
             } else if (t.struckMe || t.parried) {
                 End(true, "");
             } else if (at > Long(does) + 110) {
                 End(true, "");
             }
         } else if (one.kind == kAntiAir) {
-            if (t.struckIt && Word(it + sfiii3::kY) > 0) {
-                End(true, "");
+            if (t.struckIt && Word(it + sfiii3::kY) > 0) { // (with the move it is about, not only any)
+                const bool it_is = Is(one.steps[0].move, which);
+                End(it_is, it_is ? "" : one.steps[0].move.which >= 16 ? "NOW WITH THE UPPERCUT" : "NOW CROUCH AND HP");
             } else if (t.struckMe) {
                 End(false, meNow == fight::Doing::GuardStun ? "BLOCKED. HIT IT NEXT TIME" : one.miss);
             } else if (t.struckIt) {
@@ -419,7 +471,7 @@ void TrialsBeforeFrame(Machine &m) {
     t.frames++;
     const bool press = t.frames % 16 < 3;
     if (Ram8(sfiii3::kLocked[0]) != 0xFF && Ram8(sfiii3::kLocked[1]) != 0xFF) {
-        const uint8_t want[2] = {static_cast<uint8_t>(kRyu), static_cast<uint8_t>(one.partner)}, art[2] = {static_cast<uint8_t>(one.art), static_cast<uint8_t>(one.partnerArt)};
+        const uint8_t want[2] = {static_cast<uint8_t>(NumberOf(one.me)), static_cast<uint8_t>(one.partner)}, art[2] = {static_cast<uint8_t>(one.art), static_cast<uint8_t>(one.partnerArt)};
         for (int p = 0; p < 2; p++) {
             const uint8_t state = Ram8(sfiii3::kSelectState[p]);
             m.players[p] = 0;
@@ -457,36 +509,66 @@ void TrialStruck(int p) {
 }
 
 namespace {
-std::string Signs(const char *text) { // (the digits are the stick's ways)
-    std::string out;
-    for (; *text; text++) {
-        out += *text >= '1' && *text <= '9' ? static_cast<char>(port::kSignWay + (*text - '0')) : *text;
-    }
-    return out;
-}
+uint32_t g_session = 0;  // (the practice session the note was for,
+int g_noted = 0;         // ... and for how long it has stood)
+constexpr int kNoted = 360;
 } // namespace
 
+// What is shown over the fight, in the menus' look (port/solo_ui.cpp, DrawBars): the drill; in free practice, for its first seconds, where everything is
+// (the user, in it for the first time: "how do you do all the practice mode things?", 2026-12-30)
 void TrialsHud(std::vector<HudLine> &lines) {
-    if (t.trial < 0 || !t.begun) {
+    SoloBars bars;
+    if (session::InSession() && g_session != session::Starts()) {
+        g_session = session::Starts(), g_noted = 0;
+    }
+    if (t.trial < 0) {
+        if (session::InSession() && !session::Booting() && TheGame().fighting && TheGame().fighting() && g_noted < kNoted) {
+            g_noted += !RunningAhead();
+            bars.note = "ESC OR START: THE PARTNER, RECORDING AND MORE";
+        }
+        SetBars(std::move(bars));
+        return;
+    }
+    if (!t.begun) {
+        SetBars({});
         return;
     }
     const Trial &one = All()[static_cast<size_t>(t.trial)];
-    float y = 0.24f;
-    lines.push_back({0.03f, y, -1, one.name, 255, 170, 60});
-    for (size_t i = 0; i < one.steps.size(); i++) {
-        const bool done = i < t.at && t.phase != 0;
-        lines.push_back({0.03f, y += 0.06f, -1, Signs(one.steps[i].does), static_cast<uint8_t>(done ? 96 : 255), static_cast<uint8_t>(done ? 230 : 255), static_cast<uint8_t>(done ? 120 : 255)});
+    static int shown = -1; // (the drill the bars came for)
+    static uint32_t from = 0;
+    if (shown != t.trial || t.frames < from) {
+        shown = t.trial, from = t.frames;
     }
-    char text[48];
-    snprintf(text, sizeof(text), t.showing ? "WATCH" : t.row >= one.often ? "CLEARED" : "%d OF %d IN A ROW", std::min(t.row, one.often), one.often);
-    lines.push_back({0.97f, 0.24f, 1, text, static_cast<uint8_t>(t.row >= one.often ? 96 : 255), static_cast<uint8_t>(t.row >= one.often ? 230 : 255), static_cast<uint8_t>(t.row >= one.often ? 120 : 255)});
-    if (t.row >= one.often && t.phase != 2) {
-        lines.push_back({0.97f, 0.30f, 1, "PAUSE FOR THE NEXT ONE", 255, 255, 255});
+    bars.name = one.name;
+    for (const Step &step : one.steps) {
+        bars.steps.push_back(step.does);
     }
-    if (t.phase == 2) {
-        const std::string word = t.good ? t.word.empty() ? "GOOD" : t.word : t.word;
-        lines.push_back({0.5f, 0.36f, 0, word, static_cast<uint8_t>(t.good ? 96 : 255), static_cast<uint8_t>(t.good ? 230 : 130), static_cast<uint8_t>(t.good ? 120 : 100)});
+    // lit: what is done, and what comes next; after a miss only what was done. (Two that may come: neither)
+    const bool ended = t.phase == 2, either = one.other[0] != 0, counts = one.kind == kCombo || one.kind == kConfirm || one.kind == kPunish;
+    bars.at = ended ? t.good ? 99 : static_cast<int>(counts ? t.at : 0) : either ? 0 : static_cast<int>(t.phase == 1 ? t.at : 0) + 1;
+    if (ended && either) {
+        bars.at = 0;
     }
+    const bool cleared = t.row >= one.often;
+    bars.row = std::min(t.row, one.often), bars.often = one.often;
+    bars.side = t.showing ? "WATCH" : cleared ? "CLEARED" : "";
+    if (ended) {
+        bars.word = t.word.empty() ? "GOOD" : t.word, bars.good = t.good, bars.told = std::min(t.tick, 12);
+    }
+    if (cleared && !t.showing) {
+        bars.note = "ESC OR START: THE NEXT ONE";
+    } else if (!t.showing && t.frames - from < 420 && one.why[0]) { // (first what it is good for, then how to see it done)
+        bars.note = one.why;
+    } else if (t.row == 0 && t.tries < 4 && !t.showing) {
+        bars.note = "ESC OR START, THEN SHOW ME: WATCH IT DONE";
+    }
+    bars.came = static_cast<int>(std::min<uint32_t>(t.frames - from, 40));
+    for (HudLine &line : lines) { // (what else stands at the left edge, under the bars)
+        if (line.align < 0 && line.x < 0.1f && line.y > 0.2f && line.y < 0.8f) {
+            line.y += std::max(0.f, 0.08f * static_cast<float>(one.steps.size()) - 0.14f); // (three steps reach down to where they stand)
+        }
+    }
+    SetBars(std::move(bars));
 }
 
 void RegisterSoloTrials(Game &game) {
@@ -494,7 +576,7 @@ void RegisterSoloTrials(Game &game) {
     for (const Trial &one : All()) {
         names.push_back(one.name);
     }
-    game.features.push_back({"solo_trial", "Trials", "Trial", "The trial chosen in Training.", 0, names});
+    game.features.push_back({"solo_trial", "Drills", "Drill", "The drill chosen in Training.", 0, names});
 }
 
 namespace {
@@ -504,7 +586,7 @@ namespace {
         const int which = std::clamp(FeatureSetting("solo_trial"), 0, static_cast<int>(All().size()) - 1);
         if (const Trial &to = All()[static_cast<size_t>(which)]; t.trial >= 0 && t.begun && session::InSession() && session::Starts() == t.starts) {
             const Trial &from = All()[static_cast<size_t>(t.trial)];
-            if (from.art == to.art && from.partner == to.partner && from.partnerArt == to.partnerArt) { // (the same two: at once)
+            if (!strcmp(from.me, to.me) && from.art == to.art && from.partner == to.partner && from.partnerArt == to.partnerArt) { // (the same two: at once)
                 t.trial = which, t.phase = t.tick = t.calm = t.row = t.tries = 0, t.showing = false;
                 return;
             }
@@ -515,8 +597,18 @@ namespace {
     };
     g_solo.trialOn = TrialOn;
     g_solo.trialNext = [] {
-        const int all = static_cast<int>(All().size());
-        return t.trial < 0 ? 0 : t.row >= All()[static_cast<size_t>(t.trial)].often ? (t.trial + 1) % all : t.trial;
+        if (t.trial < 0 || t.row < All()[static_cast<size_t>(t.trial)].often) {
+            return std::max(t.trial, 0);
+        }
+        const auto &all = All();
+        const Trial &now = all[static_cast<size_t>(t.trial)];
+        for (size_t k = 1; k < all.size(); k++) { // (the same two fighters', until there is no more)
+            const size_t n = (static_cast<size_t>(t.trial) + k) % all.size();
+            if (!strcmp(all[n].me, now.me) && all[n].partner == now.partner) {
+                return static_cast<int>(n);
+            }
+        }
+        return t.trial;
     };
     g_solo.trialShow = [] { t.showing = true, t.phase = t.phase == 1 ? 0 : t.phase, t.calm = 0; };
     g_solo.trialAt = [](int which, SoloTrial &out) {
@@ -525,7 +617,7 @@ namespace {
         }
         ReadCleared();
         const Trial &one = All()[static_cast<size_t>(which)];
-        out = {one.me, one.kind, one.name, one.help, one.often, g_cleared.count(one.id) != 0};
+        out = {one.me, one.kind, one.name, one.help, one.often, g_cleared.count(one.id) != 0, kKeys[one.partner]};
         return true;
     };
     return true;

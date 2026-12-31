@@ -4,6 +4,10 @@
 // moves (the user, 2026-12-28): Busy says until when.
 #pragma once
 
+#include "../runtime/game.h"
+
+#include <SDL3/SDL_rect.h>
+
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -58,6 +62,8 @@ struct Overlaid {
     std::string title, help, result, words, fighter; // (result: beside the title; words: two lines under the rows)
     std::vector<Line> rows;
     std::vector<Move> moves;
+    std::vector<std::string> groups; // (instead of a title: side by side at the top, `group` the one shown; the first of the rows is theirs)
+    int group = 0;
     std::function<void(uint32_t *px, int x, int y, const std::string &input)> input; // (draws how a move is done, on the picture of kWide x kHigh)
     int at = 0, way = 0, wide = 200;
     bool full = false; // (the paper over the whole picture: pause and its pages; the match over leaves the winner's face)
@@ -66,6 +72,7 @@ struct Overlaid {
     static int Wide(bool moves, bool values, bool roomy);
 };
 void DrawOverlaid(const Overlaid &page, uint32_t *pixels, int width, int height);
+void DrawBars(const cps3recomp::SoloBars &bars, uint32_t *pixels, int width, int height, std::vector<SDL_Rect> *panels = nullptr); // (a drill, over the fight)
 
 class Show {
 public:
@@ -75,14 +82,16 @@ public:
     std::vector<Heard> TakeSounds() { // (since the last time)
         return std::exchange(m_said, {});
     }
-    enum class Page { Main, Tour, Training, Sparring, Practice, Trials, Options, Quit, Arcade, Buttons, Directions, Advanced, Picture, Colour, FightScreen, Sound, Tools, Machine, Fun };
-    static constexpr bool UnderOptions(Page p) { // (the pages reached from Options, its cog beside them)
-        return p >= Page::Buttons;
-    }
+    enum class Page { Main, Tour, Training, Sparring, Practice, Trials, Options, Quit, Arcade };
 
     void Open();                          // (the main menu, come from nowhere: its buttons slide in)
     bool Tick(uint64_t now);              // the clock; true: there is a new picture
     void Go(Page page, int button = -1);  // to a page (button: the main menu's or the choice's that was pressed: it blinks first)
+    void Groups(std::vector<std::string> names, int at) { // (Options: its pages' names, side by side at the top; the first of its rows is theirs)
+        if (!names.empty()) {
+            m_names = std::move(names), m_name = at;
+        }
+    }
     void Rows(std::vector<Line> rows, int at); // what the page has now; called after every press
     void Nudge(int way);                  // a setting changed, that way
     bool Busy() const {                   // (something is still on its way: no press is taken)
@@ -173,6 +182,9 @@ private:
     bool m_newPage = true, m_oldList = false;
     int m_oldRow = 0, m_at = 0, m_was = -1, m_way = 0, m_barsHot = -1;
     double m_moved = -99, m_nudged = -99, m_rowsIn = 0, m_oldFrom = 0, m_oldAt = -99, m_fired = -99, m_headIn = 0, m_headOut = -99, m_oldTitleFrom = 0, m_barsIn = 0, m_barsOut = -99;
+    std::vector<std::string> m_names;
+    int m_name = 0;
+    bool m_oldNamed = false; // (the page before had them)
     std::string m_title, m_oldTitle;
 
     // the globe

@@ -1985,7 +1985,7 @@ void Port::ModelPanelOverlay(std::vector<uint32_t> &pixels, int width, int heigh
 
 void Port::ShownOver(std::vector<uint32_t> &pixels, std::vector<SDL_Rect> *panels, bool notices) const {
     const int across = ShownWidth();
-    DrawHud(pixels.data(), across, Video::kHeight, panels);
+    DrawHud(pixels.data(), across, Video::kHeight, panels, kHudBoxes | kHudText | (menu.solo.IsOpen() ? kHudNoBars : 0u));
     if (notices && PanelOnPicture() && model::ShownPanel().Any()) {
         DrawModelPanel(pixels.data(), across, Video::kHeight, true);
         if (panels) {
@@ -2295,6 +2295,9 @@ void Port::ShownOver(std::vector<uint32_t> &pixels, std::vector<SDL_Rect> *panel
 
 bool Port::ShownPlain() const {
     // (each of what Shown adds, in its order: keep the two together)
+    if (!cps3recomp::Bars().name.empty() || !cps3recomp::Bars().note.empty()) {
+        return false;
+    }
     for (const HudLine &line : Hud()) {
         if (!line.text.empty()) {
             return false;
@@ -2632,6 +2635,9 @@ static bool SoloPractising() {
 // Rewind and the practice point (port.h): never online, nor in a match replay played (its own Backspace and seeking)
 bool Port::RewindOn() const {
     return FeatureOn("rewind") && SoloPractising() && !net && !opt.rollbackTest && !replay.playing;
+}
+bool Port::StartPauses() const {
+    return g_solo.arcade && !menu.IsOpen() && !net && !replay.playing && g_solo.playing && g_solo.playing() && g_solo.matchState && (SoloPractising() || g_solo.matchState() == 2); // (practice: while they walk in too)
 }
 bool Port::PracticeOn() const {
     return FeatureOn("practice_point") && SoloPractising() && !net && !opt.rollbackTest && !replay.playing;
