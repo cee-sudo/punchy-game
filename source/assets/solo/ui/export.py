@@ -3,7 +3,7 @@
 assets/solo/solo_stages.bin (never in git: *.bin).      python assets/solo/ui/export.py [stages]
 The other files here are the mockup the menus were designed in (2026-12-28); port/solo_ui.cpp draws the same live."""
 import struct, sys, math; from pathlib import Path; import numpy as np
-import menu, parts, tall, logo, cogs, unfold, mesh, facets, heavybag; from PIL import Image
+import menu, parts, tall, logo, cogs, unfold, mesh, facets, heavybag; from PIL import Image, ImageDraw
 H = Path(__file__).resolve().parent; ROOT = H.parents[2]; o = ["// made by assets/solo/ui/export.py: do not edit"]
 menu.setup()
 def rows(m):                                           # (a picture as lines of . # o: nothing, ink, orange)
@@ -14,9 +14,21 @@ def sprite(name, m): r = rows(m); o.append(f'    {{"{name}", {m.width}, {m.heigh
 tall.T["?"] = [tall.c, tall.f, tall.o, ".....###", "....####", "...####.", "...###..", "...###..", "........", "........", "...###..", "...###.."]
 tall.T["+"] = ["........", "........", "........", "...##...", "...##...", ".######.", ".######.", "...##...", "...##...", "........", "........", "........"]
 tall.T[","] = ["..."] * 9 + ["###", "###", ".#."]
+tall.T["!"] = ["###"] * 8 + ["..."] * 2 + ["###"] * 2
+def low(g, rows):                                      # (a tall letter made lower: of its stem's equal rows some are left out, so its corners and lines stay whole; for the names in World Tour's talks)
+    g = list(g)
+    for _ in range(rows): same = [i for i in range(1, len(g) - 1) if g[i] == g[i - 1]]; g.pop(min(same, key=lambda i: abs(i - len(g) / 2)) if same else len(g) // 2)
+    return g
+def stamp(text, turn=12):                              # (World Tour, a fight won: a rubber stamp's print, turned, its ink missing here and there; the user's pick, 2026-12-31: tools/worldtour/menus_mock.py)
+    g = parts.words(text); w, h = g.width + 10, g.height + 8; Z = 4; big = Image.new("L", (w, h)); ImageDraw.Draw(big).rectangle((0, 0, w - 1, h - 1), outline=255, width=2); big.paste(255, (5, 4), g)
+    big = big.resize((w * Z, h * Z), 0).rotate(turn, Image.BICUBIC, expand=True); a = np.asarray(big.resize((big.width // Z, big.height // Z), Image.BOX)) > 120
+    return Image.fromarray(a & ~(np.random.default_rng(len(text)).random(a.shape) < .05))
 o.append("constexpr Sprite kTall[] = { // (the menu's letters, 12 dots tall)")
 for c, r in sorted(tall.T.items()):
     if c != " ": o.append(f'    {{"{c}", {len(r[0])}, 12, "' + "".join(r) + '"},')
+o.append("};\nconstexpr Sprite kLow[] = { // (the same, 9 dots tall: the names in World Tour's talks)")
+LOW = {k: low(v, 3) for k, v in tall.T.items() if k.isalpha()}; LOW["S"] = [".#####.", "#######", "##.....", "######.", "#######", ".######", ".....##", "#######", "######."]
+for c, r in sorted(LOW.items()): o.append(f'    {{"{c}", {len(r[0])}, 9, "' + "".join(r) + '"},')
 o.append("};\nconstexpr Sprite kThin[] = { // (the version's line)")
 for c, r in tall.S.items():
     if c != " ": o.append(f'    {{"{c}", {len(r[0])}, 5, "' + "".join(r) + '"},')
@@ -28,7 +40,7 @@ o.append("};\nconstexpr Sprite kTitles[] = {"); sprite("TAPE", menu.TAPE); sprit
 for a, b in (("CHANGE YOUR", "OPTIONS"), ("SELECT YOUR", "TRAINING"), ("SET UP YOUR", "SPARRING"), ("SET UP YOUR", "PRACTICE"), ("PICK YOUR", "DRILLS"), ("CLOSE THE", "GAME"), ("SET YOUR", "BUTTONS"), ("SET YOUR", "DIRECTIONS"), ("SET IT UP", "ADVANCED"), ("SET UP THE", "PICTURE"), ("SET UP THE", "COLOR"), ("SET UP THE", "FIGHT SCREEN"), ("SET UP THE", "SOUND"), ("SET UP YOUR", "PRACTICE TOOLS"), ("SET UP THE", "ARCADE MACHINE"), ("THIS ONE IS", "FOR FUN"), ("THE FIGHT IS", "PAUSED"), ("HOW TO DO THE", "MOVES"), ("SET UP YOUR", "PARTNER"), ("MAKE A", "RECORDING"), ("YOUR PARTNER", "ANSWERS"), ("HEALTH AND", "SUPER"), ("THE MATCH IS", "OVER"), ("TRY IT", "AGAIN"), ("ARE YOU", "SURE")): sprite(b, parts.title(a, b))
 o.append("};\nconstexpr Sprite kBig[] = { // (names and the banners at character select)")
 for n in "RYU KEN CHUN-LI ALEX YUN YANG MAKOTO DUDLEY IBUKI ELENA AKUMA URIEN SEAN HUGO NECRO Q ORO REMY TWELVE GILL".split() + ["SHIN AKUMA", "FIGHTER", "COLOR", "SUPER ART", "OPPONENT", "PARTNER", "FIRST STAGE", "NEXT STAGE", "BONUS STAGE", "FINAL STAGE", "RANDOM", "WINNER"]: sprite(n, parts.big(n))
-sprite("VS", parts.logo.dots(parts.logo.line("VS", 44, 15, 8, 14, {k: round(v * 2.1) for k, v in parts.BIG.items()}, 1, 7))); [sprite("GRADE " + g, parts.logo.dots(parts.logo.line(g, 44, 14, 8, 14, {k: round(v * 2) for k, v in parts.BIG.items()}, 1, 7))) for g in "GFEDCBAS"]; sprite("SELECT YOUR", parts.small("SELECT YOUR", 92)); sprite("SELECT THEIR", parts.small("SELECT THEIR", 98)); o.append("};\nconstexpr Sprite kCogs[] = {")
+sprite("VS", parts.logo.dots(parts.logo.line("VS", 44, 15, 8, 14, {k: round(v * 2.1) for k, v in parts.BIG.items()}, 1, 7))); [sprite("GRADE " + g, parts.logo.dots(parts.logo.line(g, 44, 14, 8, 14, {k: round(v * 2) for k, v in parts.BIG.items()}, 1, 7))) for g in "GFEDCBAS"]; sprite("SELECT YOUR", parts.small("SELECT YOUR", 92)); sprite("SELECT THEIR", parts.small("SELECT THEIR", 98)); [sprite(t, parts.small(t, w)) for t, w in (("YOU BEAT", 70), ("YOU LOST TO", 92))]; [sprite(t, stamp(t)) for t in ("NICE!", "GREAT!", "PERFECT!")]; o.append("};\nconstexpr Sprite kCogs[] = {")
 for i in range(8): sprite(str(i), cogs.old(i / 7, 18, 14))
 o.append("};")
 # the coast, as lines

@@ -131,7 +131,7 @@ bool LastFight(std::string &against, int &won, int &lost) {
 }
 
 // The match over, or left: kept if there was enough of it
-void WatchMatchOver(int rank, int won, int lost, bool finished) {
+void WatchMatchOver(int won, int lost, bool finished) {
     if (g.frames < 600) {
         g = {};
         return;
@@ -142,7 +142,7 @@ void WatchMatchOver(int rank, int won, int lost, bool finished) {
     }
     const std::filesystem::path file = FightsFile();
     const auto number = [](const char *name, long long n) { return std::string("\"") + name + "\":" + std::to_string(n) + ","; };
-    std::ofstream(file, std::ios::app) << "{" + number("v", 1) + number("time", static_cast<long long>(std::time(nullptr))) + number("rank", rank) + number("me", Ram16(sfiii3::kPlayer[0] + 0x3C0))
+    std::ofstream(file, std::ios::app) << "{" + number("v", 2) + number("time", static_cast<long long>(std::time(nullptr))) + number("me", Ram16(sfiii3::kPlayer[0] + 0x3C0))
             + number("it", Ram16(sfiii3::kPlayer[1] + 0x3C0)) + number("won", won) + number("lost", lost) + number("finished", finished) + number("frames", g.frames) + number("parries", g.parries)
             + List("hits", g.hits, kKind, kKinds) + "," + List("blocked", g.blocked, kKind, kKinds) + "," + List("damage", g.damage, kKind, kKinds) + "," + List("was", g.was, kWas, kWases) + "}\n";
     // The one thing to work on: what cost the most life

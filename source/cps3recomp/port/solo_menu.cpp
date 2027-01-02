@@ -6,6 +6,7 @@
 #include "../recomp-common/menu.h"
 #include "../runtime/game.h"
 #include "../runtime/solo_look.h"
+#include "../runtime/solo_tour.h"
 #include "../runtime/solo_volume.h"
 
 #include <algorithm>
@@ -307,7 +308,16 @@ void KeepOwn(const Mix &mix) {
 }
 } // namespace
 
+void SoloMenu::OpenGlobe() {
+    Open(Page::Main);
+    m_stack.front().row = 0;
+    m_show.Begin(std::clamp(g_solo.tourFight, 0, cps3recomp::kTourFights - 1));
+    Go(Page::Tour);
+    m_blip = Blip::None;
+    Show();
+}
 void SoloMenu::Open(Page page) {
+    m_tourAt = m_tourMoved = m_tourFired = 0, m_tourHeard = 0;
     m_stack = {{page}};
     m_pending = Do::None;
     m_direct = false;
@@ -327,7 +337,7 @@ void SoloMenu::Open(Page page) {
     }
     if (page == Page::Pause && g_solo.trialOn && g_solo.trialOn()) { // (the one being done, or, that cleared, the next one, ready to be chosen)
         const int next = g_solo.trialNext();
-        m_stack.front().row = next != FeatureSetting("solo_trial") ? 2 : 0;
+        m_stack.front().row = next != FeatureSetting("solo_trial") ? 1 : 0;
         SetFeatureValue("solo_trial", next);
     }
     if (page == Page::Main) {
@@ -399,9 +409,6 @@ std::vector<SoloMenu::Row> SoloMenu::Rows(Page page) const {
         r.value = ui::Show::StageName(r.stage), r.help = ui::Show::StageHelp(r.stage);
     };
     const auto opponent = [&] {
-        pick("RANK", "How good your opponent is. D is the easiest, A is the hardest.", "solo_rank", {{"D", 1}, {"C", 2}, {"B", 3}, {"A", 4}});
-        rows.back().letters = {"D", "C", "B", "A"};
-        rows.back().at = std::clamp(FeatureSetting("solo_rank"), 1, 4) - 1;
         static constexpr const char *kStyles[] = {
             "The way good players use that fighter.", "A bit of everything.", "Comes at you and keeps pressing. Block, then hit back.", "Stays back and punishes your misses. Don't swing at the air.",
             "Jumps at you a lot. Hit them out of the air.", "Walks up and throws you. Don't just stand and block.", "Keeps you far away. Get in step by step.", "A different one each match. Find out which."};
@@ -656,13 +663,14 @@ std::vector<SoloMenu::Row> SoloMenu::Rows(Page page) const {
         break;
     }
     case Page::Pause:
-        act("RESUME", "Back to the fight.", Do::Close);
         if (trial) {
             act("SHOW ME", "Watch it done once. Then it is your turn.", Do::TrialShow);
             trials(false);
             rows.back().act = Do::Trial;
         }
-        go("MOVE LIST", "Your fighter's special moves and how to do them.", Page::Moves);
+        if (!trial) { // (not in practice nor a drill: the user, 2026-12-31; Tab or Back opens it anywhere)
+            go("MOVE LIST", "Your fighter's special moves and how to do them.", Page::Moves);
+        }
         if (trial) {
             pick("SPEED", "Slow it down to learn it, then speed it up again.", "solo_speed", {{"NORMAL", 0}, {"90%", 1}, {"80%", 2}, {"70%", 3}, {"60%", 4}, {"HALF", 5}, {"QUARTER", 6}});
             go("OPTIONS", "Sound, buttons and screen.", Page::Options);
@@ -670,16 +678,20 @@ std::vector<SoloMenu::Row> SoloMenu::Rows(Page page) const {
             break;
         }
         act("RESTART MATCH", "This match again, from round 1.", Do::Restart);
+        if (g_solo.tourOn && g_solo.tourOn()) {
+            act("BACK TO THE MAP", "Leave this fight and choose where to go.", Do::Globe, true);
+            go("OPTIONS", "Sound, buttons and screen.", Page::Options);
+            act("MAIN MENU", "Stop playing and go back to the main menu.", Do::Title, true);
+            break;
+        }
         act("CHANGE FIGHTERS", sparring ? "Choose two fighters again." : "Start a new arcade run with another fighter.", Do::Select, true);
         go("OPTIONS", "Sound, buttons and screen.", Page::Options);
         act("MAIN MENU", "Stop playing and go back to the main menu.", Do::Title, true);
         break;
     case Page::Practising: // (practice's own: the session itself)
-        act("RESUME", "Back to practice.", Do::Close);
         pick("RESET", "Press a button to put you both back. Left and right choose where.", "restart_at",
              {{"MIDDLE", 0}, {"LEFT CORNER", 2}, {"RIGHT CORNER", 3}, {"SIDES SWAPPED", 1}});
         rows.back().act = Do::StartOver;
-        go("MOVE LIST", "Your fighter's special moves and how to do them.", Page::Moves);
         pick("SPEED", "Slow it down to learn something, then speed it up again.", "solo_speed", {{"NORMAL", 0}, {"90%", 1}, {"80%", 2}, {"70%", 3}, {"60%", 4}, {"HALF", 5}, {"QUARTER", 6}});
         onOff("REWIND", "Hold R, or the left trigger, to go back in time.", "rewind");
         onOff("SAVE A SPOT", "Save: ] or hold the left shoulder. Go back to it: Backspace or tap it.", "practice_point");
@@ -847,6 +859,17 @@ std::vector<SoloMenu::Row> SoloMenu::Rows(Page page) const {
         opponent();
         act("MAIN MENU", "Stop playing and go back to the main menu.", Do::Title);
         break;
+    case Page::Toured: {
+        const std::string who = NameOf(cps3recomp::kTour[g_solo.tourFight].key), next = NameOf(cps3recomp::kTour[NextFight()].key);
+        if (const int goals = g_solo.tourGoals()) {
+            act("NEXT FIGHT", ("Go on to " + next + ".").c_str(), Do::Tour);
+            act(goals == 7 ? "FIGHT AGAIN" : "TRY FOR PERFECT", goals == 7 ? ("Fight " + who + " once more.").c_str() : "All three goals in one fight.", Do::Restart);
+        } else {
+            act("TRY AGAIN", ("Fight " + who + " again.").c_str(), Do::Restart);
+        }
+        act("BACK TO THE MAP", "Choose where to go.", Do::Globe);
+        break;
+    }
     case Page::Continue:
         act("CONTINUE", "Fight the same opponent again. You can change your fighter first.", Do::GoOn);
         act("MAIN MENU", "End this run and go back to the main menu.", Do::Title);
@@ -928,6 +951,82 @@ void SoloMenu::Moves() {
     }
 }
 
+// ---- World Tour, a fight over ----
+int SoloMenu::NextFight() const { // (the next one not won yet, round to the first; all won: the next)
+    for (int i = 1; i < cps3recomp::kTourFights; i++) {
+        if (const int one = (g_solo.tourFight + i) % cps3recomp::kTourFights; !g_solo.tourBest(one)) {
+            return one;
+        }
+    }
+    return (g_solo.tourFight + 1) % cps3recomp::kTourFights;
+}
+ui::Toured SoloMenu::Tour() const {
+    ui::Toured o;
+    o.goals = g_solo.tourGoals(), o.won = o.goals != 0;
+    // (once the next fight is chosen the run is its own: the page stays the one that was)
+    static ui::Toured last;
+    if (m_tourFired && !last.key.empty()) {
+        o = last;
+    } else {
+        o.key = cps3recomp::kTour[g_solo.tourFight].key;
+        if (const char *words = g_solo.sparringWords && !o.won ? g_solo.sparringWords() : nullptr) {
+            o.words = words;
+        }
+        for (const Row &row : Rows(Page::Toured)) {
+            o.rows.push_back({row.label, row.help});
+        }
+        last = o;
+    }
+    const auto since = [&](uint64_t t) { return t ? static_cast<double>(m_ticks - t) : 99.0; };
+    o.at = m_stack.front().row, o.t = m_tourAt ? static_cast<double>(m_ticks - m_tourAt) : 0, o.moved = since(m_tourMoved), o.fired = since(m_tourFired);
+    o.on = m_later != Do::Globe && m_pending != Do::Globe;
+    return o;
+}
+void SoloMenu::StepTour() {
+    Clock();
+    if (!m_tourAt) {
+        m_tourAt = m_ticks;
+    }
+    const ui::Toured o = Tour();
+    m_dirty = m_dirty || o.t < o.Ready() + 60 || o.moved < 10 || o.fired < 99;
+    if (o.won) { // (a dot for each goal, and the stamp)
+        const int count = cps3recomp::TourCount(o.goals);
+        while (m_tourHeard <= count && o.t >= (m_tourHeard < count ? ui::Toured::kFirst + ui::Toured::kEach * m_tourHeard : o.Hits())) {
+            m_show.Say(m_tourHeard < count ? ui::Sound::Dot : ui::Sound::Land);
+            m_tourHeard++;
+        }
+    }
+    if (m_later != Do::None && m_ticks >= m_laterAt) {
+        m_pending = std::exchange(m_later, Do::None);
+    }
+}
+void SoloMenu::PressTour(unsigned buttons) {
+    const ui::Toured o = Tour();
+    if (m_later != Do::None || o.t < o.Ready() + 8 || o.moved < 6) { // (nothing faster than it moves)
+        return;
+    }
+    m_dirty = true;
+    Place &place = m_stack.front();
+    const std::vector<Row> rows = Rows(Page::Toured);
+    const int n = static_cast<int>(rows.size());
+    if (buttons & (recomp::kMenuUp | recomp::kMenuDown)) {
+        place.row = (place.row + (buttons & recomp::kMenuUp ? -1 : 1) + n) % n;
+        m_tourMoved = m_ticks;
+        m_show.Say(ui::Sound::Move);
+        return;
+    }
+    if (!(buttons & recomp::kMenuConfirm)) {
+        return;
+    }
+    const Do what = rows[static_cast<size_t>(place.row)].act;
+    if (what == Do::Tour) {
+        g_solo.tourFight = NextFight();
+    }
+    m_tourFired = m_ticks;
+    m_show.Say(ui::Sound::Start);
+    Later(what, ui::Toured::kGoes);
+}
+
 // ---- The main menu and its pages (solo_ui.h) ----
 void SoloMenu::Clock() {
     static const bool film = getenv("SOLO_FILM") != nullptr; // (filming: a tick each pass, however long it takes)
@@ -950,7 +1049,9 @@ SoloMenu::Do SoloMenu::Step() {
             m_later = Do::None;
         }
     }
-    if (IsOpen() && !OnTitle()) {
+    if (IsOpen() && m_stack.front().page == Page::Toured) {
+        StepTour();
+    } else if (IsOpen() && !OnTitle()) {
         if (m_blip != Blip::None) { // (the main menu's own sounds here too: the user, 2026-12-28)
             m_show.Say(m_blip == Blip::Move ? ui::Sound::Move : m_blip == Blip::Back ? ui::Sound::Back : ui::Sound::Choose);
             m_blip = Blip::None;
@@ -1036,11 +1137,10 @@ void SoloMenu::PressTitle(unsigned buttons) {
             m_show.Turn(across, across ? 0 : down);
         }
     } else if (place.page == Page::Maps) {
-        if (buttons & recomp::kMenuConfirm) { // (a sparring match there, with the opponent as set in Training)
-            SetFeatureValue("solo_stage", m_show.Stage());
-            cps3recomp::g_solo.touring = true;
+        if (buttons & recomp::kMenuConfirm) { // (the fight there)
+            g_solo.tourFight = m_show.Fight();
             m_show.Leave();
-            Later(Do::Sparring, ui::Show::kLeaves);
+            Later(Do::Tour, ui::Show::kLeaves);
             m_show.Say(ui::Sound::Start);
         } else if (across || down) {
             m_show.Slide(across ? across : down);
@@ -1108,6 +1208,10 @@ void SoloMenu::Press(unsigned buttons) {
         PressTitle(buttons);
         return;
     }
+    if (m_stack.front().page == Page::Toured) {
+        PressTour(buttons);
+        return;
+    }
     if (Still() && !(buttons & recomp::kMenuBack)) { // (one press waits for the step before it; none for a page coming in. Back always goes)
         m_next = m_ticks >= m_over.pageAt + 14 ? buttons : 0;
         return;
@@ -1172,6 +1276,10 @@ void SoloMenu::Draw(uint32_t *pixels, int width, int height) const {
     }
     if (OnTitle()) {
         m_show.Draw(pixels, width, height);
+        return;
+    }
+    if (m_stack.front().page == Page::Toured) {
+        ui::DrawToured(Tour(), pixels, width, height);
         return;
     }
     const Place place = m_stack.back();

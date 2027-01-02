@@ -11,6 +11,8 @@
 #include "shown_text.h"
 #include "system.h"
 
+#include "session.h"
+
 #include <algorithm>
 #include <array>
 #include <cstdlib>
@@ -146,7 +148,7 @@ const uint8_t *Placed(const uint8_t *ss) {
     }
     std::memcpy(g_from.bytes.data(), ss, g_from.bytes.size());
     constexpr uint16_t kBlank = 0x0020;
-    if (static const bool filming = getenv("SOLO_NO_PANEL") != nullptr; filming || (FeatureSetting("solo_bars") == 2 && Ram8(sfiii3::kMatchState) != 0)) { // (filming, or Advanced's LIFE BARS: the fight alone, no bars and no words)
+    if (static const bool filming = getenv("SOLO_NO_PANEL") != nullptr; filming || (g_solo.talking && Ram8(sfiii3::kMatchState) == 1) || g_solo.talkAfter || (FeatureSetting("solo_bars") == 2 && Ram8(sfiii3::kMatchState) != 0)) { // (filming, or Advanced's LIFE BARS: the fight alone, no bars and no words)
         for (int row = 0; row < 2 * kRows; row++) {
             for (int column = 0; column < kColumns; column++) {
                 g_from.Set(row, column, kBlank);
@@ -168,6 +170,38 @@ const uint8_t *Placed(const uint8_t *ss) {
         for (int column = 0; column < 48; column++) {
             if (column < kCapLeft || column > kCapRight) {
                 g_from.Set(row, column, kBlank);
+            }
+        }
+    }
+    // Practice has no clock, so no timer either (the user, 2026-12-31): what is between the bars' ends goes, and the ends lose the piece of it beside them
+    const bool timer = !session::InSession();
+    if (panel && !timer && !g_spread) {
+        std::array<bool, kChars> used{};
+        for (int row = 0; row < kRows; row++) {
+            for (int column = 0; column < kColumns; column++) {
+                used[g_from.At(row, column) & 0x1FF] = true;
+            }
+        }
+        int free = kChars - 1;
+        for (int row = 0; row < kPanelRows; row++) {
+            for (int column = kCapLeft; column <= kCapRight; column++) {
+                const uint16_t cell = g_from.At(row, column);
+                Char cap = g_from.Read(cell);
+                if ((row == 2 || row == 3) && (column == kCapLeft || column == kCapRight)) {
+                    for (size_t i = 0; i < cap.size(); i++) { // (the right one is the same character mirrored)
+                        cap[i] = i % 8 < 4 ? cap[i] : 0;
+                    }
+                    cap[row == 2 ? 3 : 7 * 8 + 3] = 0;
+                    while (free > 0 && used[static_cast<size_t>(free)]) {
+                        free--;
+                    }
+                    if (free > 0) {
+                        g_from.Write(free, cap);
+                        g_from.Set(row, column, static_cast<uint16_t>((cell & 0xFE00) | free--));
+                    }
+                } else {
+                    g_from.Set(row, column, kBlank);
+                }
             }
         }
     }
@@ -267,7 +301,7 @@ const uint8_t *Placed(const uint8_t *ss) {
     }
     std::array<uint8_t, 32 * 32> art;
     DrawTimer(Ram8(sfiii3::kClock), art);
-    for (int row = 0; row < 4; row++) {
+    for (int row = 0; timer && row < 4; row++) {
         for (int column = 0; column < 4; column++) {
             Char c;
             for (size_t i = 0; i < c.size(); i++) {
@@ -301,9 +335,10 @@ const uint8_t *Shown(const uint8_t *ss) {
         return placed;
     }
     static decltype(g_from) drill;
+    const bool meters = g_solo.trialSuper && g_solo.trialSuper(); // (a drill without a super has no use for them: the user, 2026-12-31)
     std::memcpy(drill.bytes.data(), placed, drill.bytes.size());
     for (int row = 0; row < 2 * kRows; row++) {
-        for (int column = 0; row % kRows < kMeterRow && column < kColumns; column++) {
+        for (int column = 0; (!meters || row % kRows < kMeterRow) && column < kColumns; column++) {
             drill.Set(row, column, 0x0020);
         }
     }

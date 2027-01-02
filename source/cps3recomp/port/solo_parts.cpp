@@ -3,6 +3,7 @@
 // solo: what else is made on the player's PC from the player's own game file, once, with the portraits (--make-portraits FILE; beside FILE):
 //   solo_stages.bin   the menus' pictures of the stages
 //   solo_colors.bin   each fighter as they stand, and all the colours they can have (character select)
+//   solo_city.bin     World Tour's cities: the stages as the fight shows them, and what some fighters do while they wait
 //   stage3d.s3d       the 3D stage, from its recipe (stage3d.s3r where the program is: tools/stage3d/recipe.py): our shapes and paint, and
 //                     for each dot that is the game's own only where it is in the game's map of that stage
 //   and Gill's portrait and face, which character select does not have (solo_screens.cpp, Gill): into FILE with the others
@@ -265,8 +266,9 @@ bool Cook(const Bytes &recipe, const Bytes &map, Bytes &out) {
 }
 // The 3D stage as the menus show it: seen by one eye from its middle, drawn by the game's own renderer (tools/stage3d/whole.cpp, for its first
 // five seconds), the part of it parts.py takes (REMADE). Without a graphics card that can: false, the original's picture stays
-bool Photographed(const std::string &scene, Image &out) {
-    constexpr int kX0 = 23, kY0 = 242, kWide = 568, kTall = 240, kLeft = 64 - 256, kTop = 512 - 784;
+bool Photographed(const std::string &scene, Image &out, bool fight = false) { // (fight: as the fight's camera has it, 512 x 224)
+    constexpr int kLeft = 64 - 256, kTop = 512 - 784;
+    const int kX0 = fight ? -kLeft : 23, kY0 = fight ? -kTop : 242, kWide = fight ? 512 : 568, kTall = fight ? 224 : 240;
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         return false;
     }
@@ -341,6 +343,110 @@ int NextSet(int who, uint32_t line) { // (words, for a line of 64 colours)
 int SetsOf(int who) { // (Shin Akuma has two and no choice: the game gives the left side the first, the right side the second [seen in fights, 2026-12-30])
     return who == 15 ? 2 : cps3recomp::SoloColours(who);
 }
+// ... and as they come in before a fight: the entrance's frames from its first, in the colours they have then (5 bits each and one that says there is something)
+std::vector<std::vector<uint16_t>> g_entered;
+void Enter(port::Port &p) {
+    if (cps3recomp::g_solo.matchState() != 1 || cps3recomp::g_solo.stands.empty() || !cps3recomp::g_solo.entering) {
+        return;
+    }
+    const uint16_t *colours = p.machine->board.native.palette.Colours();
+    std::vector<uint16_t> out = cps3recomp::g_solo.stands;
+    for (uint16_t &c : out) {
+        c = c ? static_cast<uint16_t>(colours[c] | 0x8000) : 0;
+    }
+    g_entered.push_back(std::move(out));
+}
+// World Tour's cities (solo_city.bin): the stage as the fight shows it, 512 x 224, without anybody in it; and of some fighters the part of their entrance
+// that goes round (measured frame by frame, tools/worldtour/entrances.py, 2026-12-31: its first frame, the one after its last, and whether it goes back the
+// same way). The others only come in, in one movement: they stand as they do in a fight (solo_colors.bin)
+constexpr int kCityWide = 512, kCityHigh = 224;
+struct Waits {
+    int who, from, to;
+    bool back;
+};
+constexpr Waits kWaits[] = {{1, 0, 49, false}, {6, 30, 63, false}, {8, 45, 69, false}, {10, 1, 15, false}, {13, 0, 34, false}, {14, 0, 2, false}, {19, 78, 158, true}, {20, 0, 24, false}};
+void Put(Bytes &out, uint32_t kind, uint32_t number, const Bytes &what) {
+    const uint32_t head[3] = {kind, number, static_cast<uint32_t>(what.size())};
+    out.insert(out.end(), reinterpret_cast<const uint8_t *>(head), reinterpret_cast<const uint8_t *>(head) + sizeof head);
+    out.insert(out.end(), what.begin(), what.end());
+}
+Bytes CityView(port::Port &p) {
+    cps3recomp::Machine &m = *p.machine;
+    cps3recomp::native::Rasteriser draws;
+    draws.margin = 64, draws.text = false;
+    draws.keep = [](const void *context, const cps3recomp::native::Object &o, uint32_t) {
+        const auto *machine = static_cast<const cps3recomp::Machine *>(context);
+        return !machine->nativeOwnStageObject || machine->nativeOwnStageObject(o);
+    };
+    draws.keepContext = &m;
+    std::vector<uint32_t> px;
+    int wide = 0, high = 0;
+    draws.Draw(m.board.native, m.board.SpriteRamBytes(), m.board.SsRam(), px, wide, high);
+    Bytes out;
+    if (wide == kCityWide && high >= kCityHigh) {
+        for (int i = 0; i < kCityWide * kCityHigh; i++) {
+            const uint32_t c = px[static_cast<size_t>(i)];
+            out.insert(out.end(), {static_cast<uint8_t>(c), static_cast<uint8_t>(c >> 8), static_cast<uint8_t>(c >> 16)});
+        }
+    }
+    return out;
+}
+// (as solo_colors.bin has them, with one set of colours; before it how far left of their middle it begins and how high over the floor it ends)
+Bytes Waiting(const Waits &w) {
+    std::vector<const std::vector<uint16_t> *> cells;
+    std::vector<uint16_t> frames;
+    const auto add = [&](int i) {
+        const auto &one = g_entered[static_cast<size_t>(i)];
+        if (cells.empty() || *cells.back() != one) {
+            cells.push_back(&one), frames.push_back(0);
+        }
+        frames.back()++;
+    };
+    if (static_cast<int>(g_entered.size()) < w.to) {
+        return {};
+    }
+    for (int i = w.from; i < w.to; i++) {
+        add(i);
+    }
+    for (int i = w.to - 2; w.back && i > w.from; i--) {
+        add(i);
+    }
+    int left = 512, right = -1, top = 288, foot = -1;
+    std::vector<uint8_t> number(0x10000);
+    std::vector<uint32_t> used;
+    for (const auto *cell : cells) {
+        for (int i = 0; i < 512 * 288; i++) {
+            if (const uint16_t c = (*cell)[static_cast<size_t>(i)]) {
+                left = std::min(left, i % 512), right = std::max(right, i % 512), top = std::min(top, i / 512), foot = std::max(foot, i / 512);
+                if (!number[c]) {
+                    if (used.size() >= 255) {
+                        return {};
+                    }
+                    used.push_back(0xFF000000u | (c & 31u) << 3 | (c >> 5 & 31u) << 11 | (c >> 10 & 31u) << 19);
+                    number[c] = static_cast<uint8_t>(used.size());
+                }
+            }
+        }
+    }
+    if (used.empty()) {
+        return {};
+    }
+    Bytes out;
+    const auto put = [&](const void *what, size_t size) { out.insert(out.end(), static_cast<const uint8_t *>(what), static_cast<const uint8_t *>(what) + size); };
+    constexpr int kMiddle = 192, kFloor = 236; // (of what they are taken in: measured)
+    const int16_t where[2] = {static_cast<int16_t>(left - kMiddle), static_cast<int16_t>(kFloor - foot)};
+    const uint16_t head[6] = {static_cast<uint16_t>(w.who), static_cast<uint16_t>(right - left + 1), static_cast<uint16_t>(foot - top + 1), static_cast<uint16_t>(cells.size()), static_cast<uint16_t>(used.size()), 1};
+    put(where, sizeof where), put(head, sizeof head), put(used.data(), used.size() * 4);
+    for (size_t i = 0; i < cells.size(); i++) {
+        put(&frames[i], 2);
+        for (int y = top; y <= foot; y++) {
+            for (int x = left; x <= right; x++) {
+                out.push_back(number[(*cells[i])[static_cast<size_t>(y) * 512 + static_cast<size_t>(x)]]);
+            }
+        }
+    }
+    return out;
+}
 bool Standing(port::Port &p, int who, const std::filesystem::path &folder) {
     constexpr int kMost = 260, kAfter = 90; // (frames kept, and how many into the round: nobody has come near by then)
     std::vector<std::vector<uint16_t>> seen;
@@ -350,6 +456,7 @@ bool Standing(port::Port &p, int who, const std::filesystem::path &folder) {
         p.Tick();
         p.machine->audio.clear();
         after += cps3recomp::g_solo.matchState() == 2;
+        Enter(p);
         if (cps3recomp::g_solo.stands.empty()) {
             continue;
         }
@@ -508,6 +615,7 @@ bool MakeParts(Port &p, const std::string &portraits, int which, int of, std::st
     p.machine->gpuPicture = true;
     for (int s = which; s < kStages; s += of) {
         again();
+        g_entered.clear();
         cps3recomp::g_solo.makingFighter = s; // (as many fighters as stages: each is seen on one)
         p.opt.autoPlay = true;
         cps3recomp::SetFeatureValue("stage", s + 1);
@@ -515,6 +623,7 @@ bool MakeParts(Port &p, const std::string &portraits, int which, int of, std::st
         for (int i = 0; i < 1200 && since < kKept; i++) {
             p.Tick();
             p.machine->audio.clear();
+            Enter(p);
             since += on() == s;
         }
         if (since < kKept) {
@@ -530,6 +639,7 @@ bool MakeParts(Port &p, const std::string &portraits, int which, int of, std::st
             }
         }
         const Image view = StageView(s, maps);
+        Bytes city;
         Image three; // (as World Tour shows it)
         if (s == recipeStage && recipeMap >= 0 && recipeMap < 4) {
             Bytes scene;
@@ -539,6 +649,9 @@ bool MakeParts(Port &p, const std::string &portraits, int which, int of, std::st
             }
             if (Image own; Photographed(PathText(folder / "stage3d.s3d"), own)) {
                 three = own;
+            }
+            if (Image own; Photographed(PathText(folder / "stage3d.s3d"), own, true)) {
+                Put(city, 1, static_cast<uint32_t>(kRemadeFrom + s), own.rgb);
             }
         }
         const auto put = [&](const Image &im, int number) {
@@ -555,6 +668,24 @@ bool MakeParts(Port &p, const std::string &portraits, int which, int of, std::st
         const uint64_t until = std::exchange(p.opt.autoUntil, p.frame); // (nobody plays them now: they stand)
         const bool stood = Standing(p, s, folder);
         p.opt.autoUntil = until;
+        if (const char *keep = getenv("SOLO_KEEP_ENTRANCES"); keep) { // (the checks: to choose the parts by, tools/worldtour/entrances.py)
+            Bytes all;
+            for (const auto &one : g_entered) {
+                const auto *b = reinterpret_cast<const uint8_t *>(one.data());
+                all.insert(all.end(), b, b + one.size() * 2);
+            }
+            Write(std::filesystem::u8path(std::string(keep) + "/" + std::to_string(s) + ".enter"), all);
+        }
+        Put(city, 1, static_cast<uint32_t>(s), CityView(p)); // (now the round is on: before it the camera comes down from the sky in some)
+        for (const Waits &w : kWaits) {
+            if (w.who == s) {
+                Put(city, 2, static_cast<uint32_t>(s), Waiting(w));
+            }
+        }
+        if (!Write(folder / ("city" + std::to_string(s) + ".half"), city)) {
+            error = "cannot write the cities' pictures";
+            return false;
+        }
         if (!stood) {
             error = "fighter " + std::to_string(s) + " could not be taken";
             return false;
@@ -633,6 +764,16 @@ bool JoinParts(const std::string &portraits, std::string &error) {
     }
     if (error.empty() && !Write(folder / "solo_colors.bin", colours)) {
         error = "cannot write the fighters' colours";
+    }
+    Bytes cities = {'S', 'O', 'L', 'O', 'C', 'I', 'T', '1'};
+    for (int s = 0; s < kStages; s++) {
+        const std::filesystem::path half = folder / ("city" + std::to_string(s) + ".half");
+        const Bytes from = Whole(half);
+        std::filesystem::remove(half, ignored);
+        cities.insert(cities.end(), from.begin(), from.end());
+    }
+    if (error.empty() && !Write(folder / "solo_city.bin", cities)) {
+        error = "cannot write the cities' pictures";
     }
     Bytes out = {'S', 'S', 'T', 'G', kStages, 0, 0, 0};
     for (int s = 0; s < kRemadeFrom + kStages; s++) {

@@ -225,6 +225,8 @@ bool TakeMenuAsk() {
 }
 
 void SetFastForward(bool on) {
+    static const bool never = getenv("SOLO_NO_FAST") != nullptr; // (filming: every frame shown)
+    on = on && !never;
     g_fastForward = on;
 }
 bool FastForward() {
@@ -385,12 +387,22 @@ const std::vector<HudLine> &Hud() {
 }
 namespace {
     SoloBars g_bars;
+    SoloTalk g_talk;
 } // namespace
 void SetBars(SoloBars bars) {
     if (bars != g_bars) {
         g_bars = std::move(bars);
         g_hudSerial++;
     }
+}
+void SetTalk(SoloTalk talk) {
+    if (talk != g_talk) {
+        g_talk = std::move(talk);
+        g_hudSerial++;
+    }
+}
+const SoloTalk &Talk() {
+    return g_talk;
 }
 const SoloBars &Bars() {
     return g_bars;

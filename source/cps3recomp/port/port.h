@@ -361,6 +361,9 @@ struct Port {
     // kept each time one does, for Restart match
     void SoloAct(SoloMenu::Do what);
     void SoloAhead(SoloMenu::Do what); // (the run begun behind the menu while that still moves out, and some of its way to character select gone each pass)
+    bool SoloBegun() const {
+        return soloBegun;
+    }
     bool soloBegun = false; // (... it is)
     // The board as it stands when character select comes, kept once for each build and way in (solo_begin?.bin beside the settings: some 600 frames of 2 ms are the way
     // there [measured]), so that a run begins at once. Not used once the board's own memory (its scores) is another than it was then

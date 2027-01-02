@@ -1,9 +1,15 @@
-0.5.9
-Pause: You still see the fight, only darker
-Practice and Options: Every setting one step away, with simpler names
-Practice: Start pauses too
-Drills: The new name of Trials. Play Ryu or Ken against Ken, Chun-Li or Yun
+0.5.10
+This is very much a work in progress. The bots are far from finished, and the dialog in World Tour is a placeholder
+World Tour: Ken against 11 fighters, each where they live. They talk before and after
+World Tour: Pick who to fight right where they stand
+Bots: 12 fighters learned from high level Fightcade replays: their buttons, jumps and special moves
+Bots: One skill level, no more ranks
+World Tour: Three goals in every fight, and it remembers how far you got
+Pause: A symbol for every setting
+Practice: No timer
+Drills: The super bars are only there when a drill needs them
+After a round: The long line over the points is gone
 # Unfinished
-Sparring: bots from Fightcade replays, meant to play like their characters
-World Tour: inspired by the one in Alpha 3, with stages rebuilt in 3D. New York is the only one so far
+Sparring: bots from Fightcade replays, meant to play like their characters. They still need a lot of work
+World Tour: inspired by the one in Alpha 3. The dialog is a placeholder, and how you progress isn't decided yet. New York is the only stage rebuilt in 3D so far, the others are the original's
 Knowledge base: tips from the wiki, guides and real matches, right where you need them

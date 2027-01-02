@@ -16,7 +16,12 @@
 #include <iterator>
 #include <random>
 
+#include "../../../cps3recomp/runtime/solo_tour.h"
+
 namespace cps3recomp {
+void TourBegin(int fight); // (solo_tour.cpp)
+void TourEnd();
+void RegisterTour();
 
 bool SelectCanBe(); // (solo_screens.cpp)
 bool ChoosingRival(); // (solo_screens.cpp)
@@ -212,6 +217,7 @@ void TakeStage() {
 
 void StartArcade(Machine &m) {
     g_stage = 0;
+    TourEnd();
     StopSparring();
     EndSessionFeatures();
     m.Reset();
@@ -225,6 +231,7 @@ void StartArcade(Machine &m) {
     SetFastForward(true);
 }
 void StartTraining(Machine &m) {
+    TourEnd();
     TakeStage();
     StopSparring();
     g_go = {};
@@ -233,13 +240,25 @@ void StartTraining(Machine &m) {
     session::StartSession(m);
 }
 void StartSpar(Machine &m) {
+    TourEnd();
     TakeStage();
     g_go = {};
     g_music = {};
     EndSessionFeatures();
     StartSparring(m);
 }
+void StartTour(Machine &m) { // (World Tour: its fight g_solo.tourFight, solo_tour.cpp)
+    const int fight = std::clamp(g_solo.tourFight, 0, kTourFights - 1);
+    g_solo.touring = true;
+    g_stage = kTour[fight].stage;
+    g_go = {};
+    g_music = {};
+    EndSessionFeatures();
+    StartSparring(m);
+    TourBegin(fight);
+}
 void Stop(Machine &m) {
+    TourEnd();
     g_stage = 0;
     StopSparring();
     g_go = {};
@@ -260,7 +279,43 @@ bool SoloGoing() {
     return g_go.on || g_go.run;
 }
 
+// World Tour's talks. In the match's state 1, step 3 (0x020154A9), the two make their entrances, and each that is done adds one to 0x02028194; at two (0x0609965E,
+// read in the game's own program 2026-12-31) the game goes to step 4 and calls "ROUND 1" in the same frame. The count is begun two lower: both make their entrance,
+// then stand and breathe, and nothing is called. As the last box is closed it is given its two, and all goes on as it would have
+void HoldForTalk() {
+    if (RunningAhead()) { // (frames that are taken back)
+        return;
+    }
+    constexpr uint32_t kStep = 0x020154A9, kDone = 0x02028194; // (a byte; a word)
+    static const int check = [] { const char *t = getenv("SOLO_TALK"); return t ? atoi(t) : 0; }(); // (the checks: every first round held for so many frames)
+    static bool lower = false;
+    static int held = 0;
+    if (Ram8(sfiii3::kMatchState) != 1 || Ram8(kStep) != 3) {
+        if (Ram8(sfiii3::kMatchState) == 0 && check) {
+            g_solo.talking = true;
+        }
+        g_solo.talkNow = lower = false, held = 0;
+        return;
+    }
+    const auto done = [&](int count) { SetRam8(kDone, static_cast<uint8_t>(count >> 8)), SetRam8(kDone + 1, static_cast<uint8_t>(count)); };
+    const int count = static_cast<int16_t>(Ram16(kDone));
+    if (g_solo.talking && !lower) {
+        lower = true;
+        done(count - 2);
+        return;
+    }
+    g_solo.talkNow = lower && count >= 0;
+    if (g_solo.talkNow && check && ++held > check) {
+        g_solo.talking = false;
+    }
+    if (lower && !g_solo.talking) { // (the last box is closed, or the talk was not to be after all)
+        lower = g_solo.talkNow = false;
+        done(count + 2);
+    }
+}
+
 void SoloFlowBeforeFrame(Machine &m) {
+    HoldForTalk();
     if (static const char *begin = getenv("SOLO_START"); begin && m.frame > 5) { // (the checks: a, t or s: arcade, practice or sparring begun as the menus begin them)
         const char what = *begin;
         begin = nullptr;
@@ -354,6 +409,8 @@ void RegisterSolo(Game &game) {
     RegisterSoloTrials(game);
     RegisterSparring(game);
     g_solo.sparring = StartSpar;
+    g_solo.tour = StartTour;
+    RegisterTour();
     g_solo.sparringOn = SparringOn;
     g_solo.recordBegin = session::RecordBegin;
     g_solo.recordEnd = session::RecordEnd;

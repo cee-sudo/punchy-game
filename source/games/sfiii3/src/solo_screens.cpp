@@ -23,6 +23,7 @@
 #include <vector>
 
 namespace cps3recomp {
+bool TourChooses(); // (solo_tour.cpp)
 int SongNow(); // music.cpp
 namespace {
 using native::Frame;
@@ -648,6 +649,7 @@ void FrameMade(Frame &f, int margin, const uint8_t *textures) {
     native::g_pictures.under = native::g_pictures.over = nullptr;
     if (g_solo.makingFighter >= 0 && g_state >= 1) {
         TakeStanding(f, textures);
+        g_solo.entering = g_state == 1 && g_step == 3;
     }
     if (g_solo.makingGill) {
         MakeGill(f);
@@ -658,6 +660,15 @@ void FrameMade(Frame &f, int margin, const uint8_t *textures) {
     }
     if (static const bool told = getenv("SOLO_TIMES") != nullptr; told) {
         fprintf(stderr, "made %d: state %d step %d, seen %d, tiles %d, cursor %d %s\n", g_frames, g_state, g_step, g_frames - g_seen, static_cast<int>(f.tiles.size()), g_view.side[0].since, g_view.side[0].key);
+    }
+    if (g_state == 7) { // (a round's points, VITAL TIME COMPLETE: the long line over them left out, the user, 2026-12-31: "just get rid of that top line". Its own row, priority 7 at line 40, measured then)
+        static const bool asWas = getenv("SOLO_LONG_LINE") != nullptr; // (the checks)
+        for (size_t i = 0; !asWas && i < f.tiles.size(); i++) {
+            if (f.tileFrom[i] == Frame::kFromObject && f.tiles[i].base == 0x7BC0 &&
+                (g_solo.talkAfter ? f.tilePriority[i] >= 5 && f.tilePriority[i] <= 7 : f.tilePriority[i] == 7 && f.tiles[i].sy == 40)) { // (World Tour: no points at all)
+                f.tiles[i].ex = f.tiles[i].sx = 0;
+            }
+        }
     }
     if (g_state != 0 && margin) {
         WidenDark(f, textures);
@@ -1004,7 +1015,7 @@ int ColourOf(int p) { // (who chose or was chosen, by the game's number)
     return true;
 }();
 void SteerSelect(Machine &m) {
-    if (g_solo.trialOn && g_solo.trialOn()) { // (a trial takes its two fighters itself, unseen)
+    if ((g_solo.trialOn && g_solo.trialOn()) || TourChooses()) { // (a trial takes its two fighters itself, unseen)
         return;
     }
     SteerRivals(m);

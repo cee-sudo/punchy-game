@@ -72,6 +72,23 @@ struct Overlaid {
     static int Wide(bool moves, bool values, bool roomy);
 };
 void DrawOverlaid(const Overlaid &page, uint32_t *pixels, int width, int height);
+// World Tour: its talk over the fight, its sounds, and the page after a fight (the user's design, 2026-12-31)
+void DrawTalk(const cps3recomp::SoloTalk &talk, uint32_t *pixels, int width, int height, std::vector<SDL_Rect> *panels = nullptr);
+std::vector<int16_t> Made(const cps3recomp::SoloBeep &beep); // (stereo, 48000 a second)
+struct Toured {
+    bool won = false;
+    std::string key;             // (who was fought)
+    int goals = 0;               // bits: kTourGoals
+    std::string words;           // lost: what hurt the most, two lines
+    std::vector<Line> rows;
+    int at = 0;
+    double t = 0, moved = 99, fired = 99; // ticks since the page came, since another row, since one was chosen
+    bool on = false;             // ... and that is another fight: the page goes black
+    static constexpr int kFirst = 24, kEach = 13, kFall = 5, kGoes = 40; // (the first goal, each next, the stamp's way down; how long it takes to leave)
+    int Hits() const;            // when the stamp strikes
+    int Ready() const;           // when there is something to choose
+};
+void DrawToured(const Toured &page, uint32_t *pixels, int width, int height);
 void DrawBars(const cps3recomp::SoloBars &bars, uint32_t *pixels, int width, int height, std::vector<SDL_Rect> *panels = nullptr); // (a drill, over the fight)
 
 class Show {
@@ -112,7 +129,8 @@ public:
     void Slide(int by);
     void Leave(); // (a map is chosen: it blinks, folds up, and the globe goes where the fighter will stand)
     static constexpr int kLeaves = 84; // (... in so many ticks)
-    int Stage() const; // (kSoloStages' number of the map shown)
+    void Begin(int fight); // (the globe comes to where that one is; before it is gone to)
+    int Fight() const; // (whose map is shown: kTour)
 
     void Beat(double pulses) { // (how far its music has come, in pulses, one to a bar; under 0: none is heard, and the pulse keeps its own time)
         m_music = pulses;
@@ -151,6 +169,7 @@ private:
     }
     void Globe();
     void Calls();
+    void City();
     void Chrome();
     void Head();
     void Choice();

@@ -2,7 +2,8 @@
 
 <picture><source media="(prefers-color-scheme: light)" srcset="pictures/logo-light.png"><img src="pictures/logo.png" width="620" alt="Third Strike: Solo Edition"></picture>
 
-Version 0.5.9<br>
+Version 0.5.10<br>
+This is very much a work in progress. The bots are far from finished, and the dialog in World Tour is a placeholder.<br>
 <br>
 [How to install](#download) &nbsp;·&nbsp; [YouTube](https://www.youtube.com/@3SDEV)
 
@@ -14,9 +15,9 @@ Version 0.5.9<br>
 
 <table>
 <tr><td width="150"><b>Arcade</b></td><td width="115"><img src="docs/images/status-finished.svg" width="64" height="16" alt="Finished"></td><td>1:1 with the original opponents and difficulty.</td></tr>
-<tr><td width="150"><b>Sparring</b></td><td width="115"><img src="docs/images/status-unfinished.svg" width="80" height="16" alt="Unfinished"></td><td>Full matches against bots built from Fightcade replays.<br>The goal is for each bot to play the way its character is really played, and to be a tougher fight than the game's own CPU.</td></tr>
+<tr><td width="150"><b>Sparring</b></td><td width="115"><img src="docs/images/status-unfinished.svg" width="80" height="16" alt="Unfinished"></td><td>Full matches against bots built from Fightcade replays.<br>The goal is for each bot to play the way its character is really played, and to be a tougher fight than the game's own CPU. They still need a lot of work.</td></tr>
 <tr><td width="150"><b>Practice</b></td><td width="115"><img src="docs/images/status-finished.svg" width="64" height="16" alt="Finished"></td><td>Everything Fightcade's training script does, and more.</td></tr>
-<tr><td width="150"><b>World Tour</b></td><td width="115"><img src="docs/images/status-unfinished.svg" width="80" height="16" alt="Unfinished"></td><td>Inspired by the one in Alpha 3, with stages rebuilt in 3D. New York is the only one so far.</td></tr>
+<tr><td width="150"><b>World Tour</b></td><td width="115"><img src="docs/images/status-unfinished.svg" width="80" height="16" alt="Unfinished"></td><td>Inspired by the one in Alpha 3, with stages rebuilt in 3D. New York is the only one so far.<br>The dialog is a placeholder, and how you progress isn't decided yet.</td></tr>
 <tr><td width="150"><b>Knowledge base</b></td><td width="115"><img src="docs/images/status-unfinished.svg" width="80" height="16" alt="Unfinished"></td><td>Tips from the wiki, guides and real matches, right where you need them.</td></tr>
 <tr><td width="150"><b>Settings</b></td><td width="115"><img src="docs/images/status-finished.svg" width="64" height="16" alt="Finished"></td><td>All the settings you could ever want to play the game your way.</td></tr>
 </table>

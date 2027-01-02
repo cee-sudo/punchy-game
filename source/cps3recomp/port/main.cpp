@@ -1173,9 +1173,10 @@ void Port::SoloKeep() {
 
 void Port::SoloAhead(SoloMenu::Do what) {
     using Do = SoloMenu::Do;
-    if (what == Do::Trial) { // (nothing kept for it: it goes through character select by itself, solo_trials.cpp)
+    if (what == Do::Trial || what == Do::Tour) { // (nothing kept for them: they go through character select by themselves, solo_trials.cpp, solo_tour.cpp)
         soloMatch.clear();
-        g_solo.trial(*machine);
+        soloMatchState = 0;
+        (what == Do::Trial ? g_solo.trial : g_solo.tour)(*machine);
         soloBegun = true;
         soloKeeps = -1;
         return;
@@ -1219,8 +1220,12 @@ void Port::SoloAhead(SoloMenu::Do what) {
 
 void Port::SoloAct(SoloMenu::Do what) {
     using Do = SoloMenu::Do;
-    if (soloBegun && (what == Do::Arcade || what == Do::Training || what == Do::Sparring || what == Do::Trial)) {
+    if (soloBegun && (what == Do::Arcade || what == Do::Training || what == Do::Sparring || what == Do::Trial || what == Do::Tour)) {
         soloBegun = false;
+        for (int n = 0; what == Do::Tour && FastForward() && n < 6000; n++) { // (a slow machine: the rest of the way at once, the page is black)
+            RunFrame();
+            machine->audio.clear();
+        }
         for (; soloSettles; soloSettles--) { // (a slow picture: what is left of it at once)
             RunFrame();
             machine->audio.clear();
@@ -1254,6 +1259,17 @@ void Port::SoloAct(SoloMenu::Do what) {
         menu.Close();
         soloMatch.clear();
         g_solo.trial(*machine);
+        return;
+    case Do::Tour:
+        menu.Close();
+        soloMatch.clear();
+        soloMatchState = 0;
+        g_solo.tour(*machine);
+        return;
+    case Do::Globe: // (World Tour's: another fight)
+        soloMatch.clear();
+        g_solo.stop(*machine);
+        menu.solo.OpenGlobe();
         return;
     case Do::TrialShow:
         menu.Close();
@@ -1344,6 +1360,12 @@ void Port::SoloAfterFrame() {
         if (soloIdle >= 60 && soloIdle % 30 == 0) { // (not every frame: it is a copy of the whole machine)
             KeepState(soloChoice[at], true);
         }
+    }
+    if (g_solo.tourOn && g_solo.tourOn()) {
+        if ((g_solo.tourOver() || g_solo.sparringOver()) && !menu.IsOpen()) {
+            menu.solo.Open(SoloMenu::Page::Toured);
+        }
+        return;
     }
     if (g_solo.sparringOver && g_solo.sparringOver() && !menu.IsOpen()) {
         if (told) {
@@ -2295,7 +2317,7 @@ void Port::ShownOver(std::vector<uint32_t> &pixels, std::vector<SDL_Rect> *panel
 
 bool Port::ShownPlain() const {
     // (each of what Shown adds, in its order: keep the two together)
-    if (!cps3recomp::Bars().name.empty() || !cps3recomp::Bars().note.empty()) {
+    if (!cps3recomp::Bars().name.empty() || !cps3recomp::Bars().note.empty() || !cps3recomp::Talk().key.empty()) {
         return false;
     }
     for (const HudLine &line : Hud()) {

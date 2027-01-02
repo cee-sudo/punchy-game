@@ -324,6 +324,9 @@ void Run(const Trial &one, Machine &m) {
     }
     case 1: {
         t.tick++, t.since++;
+        if (Told() && t.struckMe) {
+            fprintf(stderr, "\nstruck: picture %04x tick %d apart %d high %d, me %d\n", static_cast<unsigned>(Ram32(it + sfiii3::kAnimation) & 0xFFFF), t.tick - t.wait, abs(Word(it + sfiii3::kX) - Word(me + sfiii3::kX)), Word(it + sfiii3::kY), static_cast<int>(meNow));
+        }
         const int at = t.tick - t.wait;
         if (one.kind == kCombo || one.kind == kConfirm) {
             Steps(one, which, itNow);
@@ -438,6 +441,23 @@ void Run(const Trial &one, Machine &m) {
 bool TrialOn() {
     return t.trial >= 0;
 }
+// Whether a super art is in the drill on: one of its steps, or what the partner does (its stick goes down, forward, down, forward)
+bool TrialSuper() {
+    if (t.trial < 0) {
+        return false;
+    }
+    const Trial &one = All()[static_cast<size_t>(t.trial)];
+    const auto twice = [](const char *presses) {
+        std::string ways;
+        for (const char *p = presses; p && *p; p = strchr(p, ' ') ? strchr(p, ' ') + 1 : nullptr) {
+            if (*p != '5' && (ways.empty() || ways.back() != *p)) {
+                ways += *p;
+            }
+        }
+        return ways.find("236236") != std::string::npos;
+    };
+    return twice(one.does) || twice(one.other) || std::any_of(one.steps.begin(), one.steps.end(), [](const Step &s) { return strstr(s.does, "236236") != nullptr; });
+}
 
 void TrialsBeforeFrame(Machine &m) {
     if (static const char *begin = getenv("SOLO_TRIAL"); begin && m.frame > 20) { // (the checks)
@@ -509,23 +529,13 @@ void TrialStruck(int p) {
 }
 
 namespace {
-uint32_t g_session = 0;  // (the practice session the note was for,
-int g_noted = 0;         // ... and for how long it has stood)
-constexpr int kNoted = 360;
 } // namespace
 
-// What is shown over the fight, in the menus' look (port/solo_ui.cpp, DrawBars): the drill; in free practice, for its first seconds, where everything is
-// (the user, in it for the first time: "how do you do all the practice mode things?", 2026-12-30)
+// What is shown over the fight, in the menus' look (port/solo_ui.cpp, DrawBars): the drill. Nothing in free practice (a note on
+// where everything is stood there in 0.5.9: taken out, the user, 2026-12-31)
 void TrialsHud(std::vector<HudLine> &lines) {
     SoloBars bars;
-    if (session::InSession() && g_session != session::Starts()) {
-        g_session = session::Starts(), g_noted = 0;
-    }
     if (t.trial < 0) {
-        if (session::InSession() && !session::Booting() && TheGame().fighting && TheGame().fighting() && g_noted < kNoted) {
-            g_noted += !RunningAhead();
-            bars.note = "ESC OR START: THE PARTNER, RECORDING AND MORE";
-        }
         SetBars(std::move(bars));
         return;
     }
@@ -596,6 +606,7 @@ namespace {
         t.trial = which, t.starts = session::Starts();
     };
     g_solo.trialOn = TrialOn;
+    g_solo.trialSuper = TrialSuper;
     g_solo.trialNext = [] {
         if (t.trial < 0 || t.row < All()[static_cast<size_t>(t.trial)].often) {
             return std::max(t.trial, 0);

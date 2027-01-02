@@ -1223,13 +1223,7 @@ int RunWindowed(Port &port) {
     SDL_AudioStream *menuTune = nullptr; // (solo: the main menu's music)
     size_t menuNoise = 0;
     uint64_t filmTicks = 0; // (filming: the menus' passes)
-    auto playNoise = [&](ui::Heard sound) {
-        static const bool told = getenv("SOLO_FILM") || getenv("SOLO_BEAT"); // (filming: which, and when; SOLO_BEAT: at which beat of the music)
-        if (told) {
-            static const char *const kNames[] = {"Move", "Change", "Choose", "Back", "Start", "Turn", "Cog", "Dot", "Slide", "Chain", "Enter", "Land"};
-            fprintf(stderr, "sound %s %llu %.2f\n", kNames[static_cast<size_t>(sound.sound)], static_cast<unsigned long long>(filmTicks), g_solo.beat * 4);
-        }
-        const ui::Noise noise = audio ? ui::SoundOf(sound) : ui::Noise{};
+    auto playNoiseOf = [&](ui::Noise noise) {
         if (!noise.frames) {
             return;
         }
@@ -1247,6 +1241,14 @@ int RunWindowed(Port &port) {
             SDL_PutAudioStreamData(stream, noise.samples, static_cast<int>(noise.frames * 2 * sizeof(int16_t)));
             SDL_FlushAudioStream(stream);
         }
+    };
+    auto playNoise = [&](ui::Heard sound) {
+        static const bool told = getenv("SOLO_FILM") || getenv("SOLO_BEAT"); // (filming: which, and when; SOLO_BEAT: at which beat of the music)
+        if (told) {
+            static const char *const kNames[] = {"Move", "Change", "Choose", "Back", "Start", "Turn", "Cog", "Dot", "Slide", "Chain", "Enter", "Land"};
+            fprintf(stderr, "sound %s %llu %.2f\n", kNames[static_cast<size_t>(sound.sound)], static_cast<unsigned long long>(filmTicks), g_solo.beat * 4);
+        }
+        playNoiseOf(audio ? ui::SoundOf(sound) : ui::Noise{});
     };
     while (running && !port.quit && (port.opt.frames == 0 || port.frame < port.opt.frames)) {
         SDL_Event ev;
@@ -2238,6 +2240,10 @@ int RunWindowed(Port &port) {
         for (; g_solo.said; g_solo.said &= g_solo.said - 1) { // (character select's: the main menu's own)
             playNoise({static_cast<ui::Sound>(std::countr_zero(g_solo.said))});
         }
+        for (const cps3recomp::SoloBeep &beep : std::exchange(g_solo.beeps, {})) { // (World Tour's talks)
+            const std::vector<int16_t> made = audio ? ui::Made(beep) : std::vector<int16_t>{};
+            playNoiseOf({made.data(), made.size() / 2});
+        }
         // (filming, SOLO_PAUSE_AT=FRAME,...: the pause menu opened by itself, once for each, for tools/stage3d/menus.py)
         if (static const char *pauseAt = getenv("SOLO_PAUSE_AT"); pauseAt && !port.menu.IsOpen() && port.frame >= strtoull(pauseAt, nullptr, 10)) {
             pauseAt = strchr(pauseAt, ',') ? strchr(pauseAt, ',') + 1 : nullptr;
@@ -2292,8 +2298,8 @@ int RunWindowed(Port &port) {
             if (onMenu) {
                 begun = now + 4000;
             }
-            const bool select = !onMenu && g_solo.playing && g_solo.playing() && g_solo.selectSilent && g_solo.selectSilent();
-            if (select) {
+            const bool select = !onMenu && !(g_solo.tourOn && g_solo.tourOn()) && g_solo.playing && g_solo.playing() && g_solo.selectSilent && g_solo.selectSilent();
+            if (select || (!onMenu && g_solo.tourOn && g_solo.tourOn())) { // (World Tour goes to the stage at once)
                 begun = 0;
             }
             const bool wanted = !tune.samples.empty() && (onMenu || select || now < begun);
@@ -2380,7 +2386,7 @@ int RunWindowed(Port &port) {
                 playNoise(sound);
             }
             // The pause menu's: the game's, going on, its highs taken off (solo_sound.h)
-            const bool title = port.menu.solo.OnTitle(), paused = !title && port.menu.solo.IsOpen() && g_solo.pauseMusic;
+            const bool title = port.menu.solo.OnTitle(), paused = !title && port.menu.solo.IsOpen() && g_solo.pauseMusic && !port.SoloBegun();
             if (title) {
                 g_solo.between = true; // (from here to character select nothing goes black)
                 pauseFilter.Reset();

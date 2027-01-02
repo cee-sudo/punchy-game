@@ -333,9 +333,15 @@ struct SoloTrial { // (a trial, for the menus: games/sfiii3/src/solo_trials.cpp)
     bool cleared = false;
     const char *against = ""; // the opponent's key
 };
+struct SoloBeep { // (a sound of the menus, lower or higher; `beep`: only its strike, so loud at its loudest)
+    int sound = 0; // (port/solo_ui.h's Sound)
+    float pitch = 1, loud = 1;
+    bool beep = false;
+};
 struct Solo {
     void (*trial)(Machine &) = nullptr;        // the trial chosen (the feature solo_trial), from the menus
     bool (*trialOn)() = nullptr;               // ... one is on
+    bool (*trialSuper)() = nullptr;            // ... and a super art is in it: only then are the super meters shown
     void (*trialShow)() = nullptr;             // ... done once by the game, to watch
     int (*trialNext)() = nullptr;              // ... the one to go on with: itself until it is cleared, then the one after it
     bool (*trialAt)(int which, SoloTrial &) = nullptr; // each of them (false: no such)
@@ -346,6 +352,18 @@ struct Solo {
     bool (*winnerScreen)(const SoloWinner &, uint32_t *, int, int) = nullptr; // after a fight
     const char *title = nullptr;               // the window's name
     bool touring = false;                      // play was begun from World Tour: the only place with the 3D stages (the user, 2026-12-30); everywhere else the original's
+    // World Tour's talks: said on the stage, between the two entrances' end and "ROUND 1" (games/sfiii3/src/solo_flow.cpp holds the match there)
+    bool talking = false;                      // to be held there: set before a match, taken away as the last box is closed
+    bool talkNow = false;                      // ... it is: both stand and wait
+    bool talkAfter = false;                    // World Tour: the match is over, only the two fighters are to be seen: no bars, no points
+    std::vector<SoloBeep> beeps;               // ... its sounds that are due
+    // World Tour (runtime/solo_tour.h, games/sfiii3/src/solo_tour.cpp)
+    int tourFight = 0;                         // the fight to begin (kTour), and the one on
+    void (*tour)(Machine &) = nullptr;         // ... begins it: no character select, the stage at once
+    bool (*tourOn)() = nullptr;                // one is on
+    bool (*tourOver)() = nullptr;              // ... and over, all said
+    int (*tourGoals)() = nullptr;              // the goals reached in it, as bits
+    int (*tourBest)(int fight) = nullptr;      // the most goals reached in one try at that fight, 0 to 3; kept
     bool between = false;                      // a run begun from the menu is on its way to character select: the window goes on with the menu's last picture (port/solo_ui.h, Between)
     void (*arcade)(Machine &) = nullptr;       // an arcade run, from character select
     void (*training)(Machine &) = nullptr;     // a training session, from character select
@@ -382,6 +400,7 @@ struct Solo {
     bool gillOnBar = false;                    // (in that fight, once: his face is on the life bar in this frame's picture)
     int makingFighter = -1;                    // (then too: the first player made this fighter, to be taken as they stand: port/solo_parts.cpp)
     std::vector<uint16_t> stands;              // (... and there: a frame of them, 512 x 288, each dot the number of its colour in colour RAM, 0: nothing)
+    bool entering = false;                     // (... and it is of their entrance)
     bool makingGill = false;                   // (then too: a fight he wins, until his pictures are taken: solo_screens.cpp, MakeGill)
 };
 inline Solo g_solo;
@@ -435,6 +454,16 @@ struct SoloBars {
     int came = 99, told = 99;       // frames since the bars came, and since the word did (99: they stand)
     bool operator==(const SoloBars &) const = default;
 };
+// solo: World Tour's talk, a box at the picture's foot (port/solo_ui.cpp draws it; 0 to 1: how far each part is in)
+struct SoloTalk {
+    std::string key, text; // (who: solo_moves.inc's; empty: none)
+    bool right = false;
+    int letters = 0;
+    double line = 0, down = 0, in = 0; // (the orange line; the dark box under it; the face and the name)
+    bool operator==(const SoloTalk &) const = default;
+};
+void SetTalk(SoloTalk talk);
+const SoloTalk &Talk();
 void SetBars(SoloBars bars);
 const SoloBars &Bars();
 uint64_t HudSerial(); // (goes up when the lines change)

@@ -100,6 +100,7 @@ void DrawHud(uint32_t *pixels, int width, int height, std::vector<SDL_Rect> *pan
     }
     if (!(parts & kHudNoBars)) { // (a menu is open over the fight: its words are where the drill's are)
         ui::DrawBars(cps3recomp::Bars(), pixels, width, height, panels);
+        ui::DrawTalk(cps3recomp::Talk(), pixels, width, height, panels);
     }
     for (const HudPanel &panel : HudPanels(width, height)) {
         if (panels) {

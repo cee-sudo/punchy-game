@@ -2,6 +2,7 @@
 // solo: the main menu and its pages drawn live (solo_ui.h). The numbers are the mockup's (assets/solo/ui: menu.py, screens.py, heavybag.py), where each
 // was settled with the user; letters, titles, the coast, the land's triangles and the bag's swing come from there too (solo_ui_data.inc)
 #include "solo_ui.h"
+#include "../runtime/solo_tour.h"
 #include "solo_help.inc"
 #include "solo_moves.inc"
 #include "solo_signs.h"
@@ -33,7 +34,7 @@ constexpr Rgb kPaper{238, 234, 224}, kInk{18, 18, 20}, kHot{255, 106, 0}, kGrid{
 constexpr int kBeat = 120, kReach = 44; // (one pulse: a bar of the music, or without it so many ticks; how far the grey dots go)
 constexpr double kLean = .5; // (every slanted edge: one dot aside for two up, so that its steps are all alike: "make this line of pixels no broken", the user, 2026-12-28)
 constexpr double kTilt = 22 * kPi / 180;
-constexpr const char *kVersion = "VER 0.5.9";
+constexpr const char *kVersion = "VER 0.5.10";
 
 double Clamp(double x) {
     return std::clamp(x, 0.0, 1.0);
@@ -276,7 +277,9 @@ struct Country {
     double lon, lat;
 };
 constexpr Country kCountries[] = {{"U.S.A.", -74, 41}, {"BRAZIL", -46, -24}, {"ENGLAND", 0, 51.5}, {"KENYA", 37, -1}, {"GERMANY", 10, 51},
-                                  {"JAPAN", 136, 36}, {"HONG KONG", 114, 22}, {"RUSSIA", 60, 60}, {"CHINA", 116, 38}, {"FRANCE", 3, 45.5}};
+                                  {"JAPAN", 136, 36}, {"HONG KONG", 114, 22}, {"RUSSIA", 60, 60}, {"CHINA", 116, 38}, {"FRANCE", 3, 45.5},
+                                  {"JUNGLE", -90, 17}, {"FOREST", 141, 43}, {"TEMPLE", 31, 27}};
+constexpr int kJungle = 10; // (the first of the three only World Tour has)
 constexpr int kNations = static_cast<int>(std::size(kCountries));
 struct Venue {
     int stage, country;
@@ -286,14 +289,8 @@ constexpr Venue kVenues[] = {{2, 0, "SUBWAY STATION", "1:31 AM"}, {12, 0, "SUBWA
                              {13, 1, "SANTOS HARBOR", "11:18 AM"}, {10, 1, "SANTOS HARBOR", "4:48 PM"}, {4, 6, "SHOPPING DISTRICT", "7:45 PM"}, {11, 6, "SHOPPING DISTRICT", "10:22 PM"},
                              {6, 7, "MOSQUE", "5:15 PM"}, {20, 7, "MOSQUE", "12:50 PM"}, {5, 2, "MAIN STREET", "11:05 AM"}, {17, 8, "CHINESE RESTAURANT", "2:00 PM"}, {21, 9, "CLUB METRO", "11:29 PM"},
                              {9, 3, "SAVANNA", ""}, {7, 4, "GREEN HOUSE", ""}, {14, -1, "JUNGLE RUINS", ""}, {15, -1, "FOREST", "GREEN MOON"}, {16, -1, "FOREST", "RED MOON"}, {1, -1, "TEMPLE", ""}, {0, -1, "RANDOM", ""}};
-// World Tour goes only to the places that have been made again in 3D (the user, 2026-12-28): a stage that is done is added here, and its country is there
-constexpr int kRemade[] = {2};
-bool Remade(int stage) {
-    return std::find(std::begin(kRemade), std::end(kRemade), stage) != std::end(kRemade);
-}
-bool HasMap(int country) {
-    return std::any_of(std::begin(kVenues), std::end(kVenues), [&](const Venue &v) { return v.country == country && Remade(v.stage); });
-}
+// World Tour: every fight at its place, the original's stages until each is made again in 3D (the user, 2026-12-31). Where the jungle, the forest and the temple are, the original
+// does not say: they have a dot of their own, only here
 const Venue &VenueOf(int stage) {
     for (const Venue &v : kVenues) {
         if (v.stage == stage) {
@@ -302,14 +299,30 @@ const Venue &VenueOf(int stage) {
     }
     return kVenues[0];
 }
-std::vector<const Venue *> MapsOf(int country) {
-    std::vector<const Venue *> out;
-    for (const Venue &v : kVenues) {
-        if (v.country == country && Remade(v.stage)) {
-            out.push_back(&v);
+int CountryOf(int fight) {
+    const int stage = cps3recomp::kTour[fight].stage, country = VenueOf(stage).country;
+    return country >= 0 ? country : stage == 14 ? kJungle : stage == 1 ? kJungle + 2 : kJungle + 1;
+}
+bool HasMap(int country) {
+    for (int i = 0; i < cps3recomp::kTourFights; i++) {
+        if (CountryOf(i) == country) {
+            return true;
+        }
+    }
+    return false;
+}
+std::vector<int> MapsOf(int country) { // (its fights)
+    std::vector<int> out;
+    for (int i = 0; i < cps3recomp::kTourFights; i++) {
+        if (CountryOf(i) == country) {
+            out.push_back(i);
         }
     }
     return out;
+}
+bool Together(int fight, int other) { // (the same place, in the original's two versions of it or in one)
+    const Venue &a = VenueOf(cps3recomp::kTour[fight].stage), &b = VenueOf(cps3recomp::kTour[other].stage);
+    return CountryOf(fight) == CountryOf(other) && !strcmp(a.name, b.name);
 }
 // Their pictures, made from the player's own game (assets/solo/ui/export.py): beside the portraits. Without the file: plain grey
 struct Views {
@@ -360,6 +373,12 @@ void ShowView(const Paper &p, int x, int y, int size, int stage, double t, doubl
         }
     }
 }
+
+// (the fighters' heads, small: with World Tour's talk, below)
+constexpr int kBustWide = 48, kBustHigh = 37;
+const std::vector<uint32_t> &Bust(const std::string &key, bool right);
+std::string BigName(const std::string &key);
+void DrawPlace(const Paper &p, int fight, int was, double k, int across, uint64_t now, Rgb line); // (a city: with World Tour's talk, below)
 
 // ---- The globe ----
 struct Seen {
@@ -905,15 +924,6 @@ bool Show::Tick(uint64_t now) {
         run(m_bag, m_scene == Page::Training && m_off, 84, 4);
         m_cogGo = m_cog > 24 ? m_cogGo + 1 : 0;
         m_bagGo = m_bag > 24 ? m_bagGo + 1 : 24;
-        if (t == m_leaves) { // (the maps fold up, the globe goes to the middle of character select's ring, and shrinks away in it)
-            m_mapsOpen = false, m_mapsShut = t;
-            LineTo(-1, 0);
-            m_oldTitle = m_title, m_oldTitleFrom = 1, m_headOut = t, m_title.clear();
-            m_solidFrom = SolidNow(), m_solidAt = t, m_solidUp = false;
-            BallTo({On(150.0, 98.0), 116, 70}, 4, 36);
-            m_shrink = {0, 1, t + 32, 24, 0};
-            g_ringed = true;
-        }
         Listen();
         m_fresh = true;
     }
@@ -939,7 +949,7 @@ void Show::Listen() {
     if (m_touring && !m_greeted && (Since(m_tourGo) == 113 || Since(m_tourGo) == 121)) { // (blip, blip: only for this first one, the user)
         Say(Sound::Dot);
     }
-    if (m_mapsOpen && Since(m_mapsAt) == 35) { // (the picture)
+    if (m_mapsOpen && Since(m_mapsAt) == 8) { // (the city opens)
         Say(Sound::Slide);
     }
     if (m_scene == Page::Training && m_bagGo == 40) { // (its sound is made to its fall: sounds.py)
@@ -1130,40 +1140,33 @@ void Show::OpenMaps() {
     }
     m_greeted = true;
     LineTo(-1, 0);
-    double low = 0; // (the globe a little higher where the country would be under the picture's edge)
-    for (const double sway : {-10.0, 0.0, 10.0}) {
-        low = std::max(low, Turned{m_home.x, m_home.y, m_home.r, (There(m_country) + sway - 15) * kPi / 180}(kCountries[m_country].lon, kCountries[m_country].lat).y);
-    }
-    BallTo({m_home.x, m_home.y - std::max(0.0, low - 200), m_home.r}, 3, 46);
-    m_lean = {At(m_lean), 1, now + 3, 62, 1};
     m_mapsOpen = true, m_mapsAt = now, m_map = m_maps[m_country], m_mapSlid = -99;
-    Wait(now + 50, true);
+    Wait(now + 36, true);
 }
 void Show::ShutMaps() {
     const double now = static_cast<double>(m_now);
     m_mapsOpen = false, m_mapsShut = now;
-    BallTo({On(256.0, 270.0), 112, 70}, 9, 46);
-    m_lean = {At(m_lean), 0, now + 9, 62, 1};
-    LineTo(m_country, now + 38);
-    Wait(now + 55, true);
+    LineTo(m_country, now + 18);
+    Wait(now + 32, true);
 }
 void Show::Slide(int by) {
     const int n = static_cast<int>(MapsOf(m_country).size());
     if (n > 1) {
         m_mapWas = m_map, m_map = (m_map + by + n) % n, m_mapWay = by, m_mapSlid = static_cast<double>(m_now);
         m_maps[m_country] = m_map;
-        Wait(m_mapSlid + 9, false);
-        Say(Sound::Slide);
+        const auto maps = MapsOf(m_country);
+        const bool near = Together(maps[static_cast<size_t>(m_map)], maps[static_cast<size_t>(m_mapWas)]);
+        Wait(m_mapSlid + (near ? 9 : 16), false);
+        Say(near ? Sound::Move : Sound::Slide);
     }
 }
-int Show::Stage() const {
-    const int stage = MapsOf(m_country)[static_cast<size_t>(m_map)]->stage;
-    for (size_t i = 0; i < std::size(cps3recomp::kSoloStages); i++) {
-        if (cps3recomp::kSoloStages[i].stage == stage) {
-            return static_cast<int>(i);
-        }
-    }
-    return 0;
+void Show::Begin(int fight) {
+    m_country = CountryOf(fight);
+    const auto maps = MapsOf(m_country);
+    m_maps[m_country] = static_cast<int>(std::find(maps.begin(), maps.end(), fight) - maps.begin());
+}
+int Show::Fight() const {
+    return MapsOf(m_country)[static_cast<size_t>(m_map)];
 }
 
 // ---- The pictures ----
@@ -1262,41 +1265,15 @@ void Show::Calls() { // (the countries' names on their lines, the pings, the map
     if (m_touring && m_call.country >= 0 && t > 14 && beat < 24 && (m_greeted || Since(m_tourGo) > 330)) {
         ping(m_call.country, 2 + beat / 3);
     }
-    // one country's maps
-    const double shut = m_mapsOpen ? -1 : Since(m_mapsShut), age = (m_mapsOpen ? Since(m_mapsAt) : m_mapsShut - m_mapsAt) - 26;
-    if (m_mapsOpen && age + 26 < 9) {
-        ping(m_country, 2 + (age + 26) * 1.5);
+    if (m_mapsOpen && Since(m_mapsAt) < 9) {
+        ping(m_country, 2 + Since(m_mapsAt) * 1.5);
     }
-    if (age <= 0 || shut >= 11) {
-        return;
-    }
-    const int m0 = On(56, 8); // (its left edge)
-    const auto maps = MapsOf(m_country);
-    const Venue &one = *maps[static_cast<size_t>(m_map)], &before = *maps[static_cast<size_t>(std::min<int>(m_mapWas, static_cast<int>(maps.size()) - 1))];
-    const double in = shut < 0 ? age : std::min(14.0, age) * (1 - std::max(0.0, shut - 4) / 7), since = Since(m_mapSlid), q = line(m_country, in, m0 + 232, m0);
-    if (in > 14 && beat < 24) {
-        ping(m_country, 2 + beat / 3);
-    }
-    const int wide = WordsWidth(one.name, 206), slide = Round((1 - Quick(since / 9)) * 224) * m_mapWay, l = (208 - wide) / 2, r = (208 + wide) / 2, typed = q >= 1 ? 208 : Round(l + (r - l) * q);
-    const bool blink = Since(m_fired) < 30 && static_cast<int>(Since(m_fired)) / 4 % 2 == 0;
-    if (q > 0) {
-        Words(p, m0 + 12 + l + slide, 60, one.name, blink ? kHot : kInk, 206, 9999, m0 + 12, m0 + 12 + typed);
-        if (since < 9) {
-            Words(p, m0 + 12 + (208 - WordsWidth(before.name, 206)) / 2 + slide - 224 * m_mapWay, 60, before.name, kInk, 206, 9999, m0 + 12, m0 + 12 + typed);
-        }
-    }
-    if (shut < 0 && age > 14 && maps.size() > 1) {
-        const double far = 5 * (1 - Quick((age - 14) / 8)), push = since < 7 ? 3 : 0, pulse = beat < 10 ? 1 : 0;
-        p.Triangle(m0 + far - (m_mapWay < 0 ? push : 0) - pulse, 66, -1);
-        p.Triangle(m0 + 232 - far + (m_mapWay > 0 ? push : 0) + pulse, 66, 1);
-    }
-    ShowView(p, m0, 80, 0, Views::kRemadeFrom + one.stage, shut < 0 ? age - 9 : age < 19 ? 0 : shut < 7 ? 10 * (1 - shut / 7) * (1 - shut / 7) : 0, since, since < 9 ? Views::kRemadeFrom + before.stage : -1, m_mapWay);
-    if (age > 20 && shut < 0) {
-        Tiny(p, m0, 183, one.time, kInk);
-        const int many = static_cast<int>(maps.size());
-        for (int i = 0; i < many && many > 1; i++) {
-            p.Box(m0 + 232 - (many - i) * 8 + 1, 184, m0 + 232 - (many - i) * 8 + 5, 186, i == m_map ? kHot : kPale);
-        }
+}
+// (World Tour: a map was chosen: the page goes black, and the stage comes out of it)
+void Dim(std::vector<uint32_t> &px, double k) {
+    const uint32_t keep = static_cast<uint32_t>(Round(256 * (1 - Clamp(k))));
+    for (uint32_t &c : px) {
+        c = 0xFF000000u | ((c & 0xFF00FF) * keep >> 8 & 0xFF00FF) | ((c & 0xFF00) * keep >> 8 & 0xFF00);
     }
 }
 // The dancing cat (solo_cat.bin beside the portraits, made by assets/solo/ui/cat.py; without it there is none)
@@ -1345,7 +1322,7 @@ void Show::Chrome() { // (the band of the name, the four buttons and the version
             Words(p, (end - WordsWidth(kMainWords[i])) / 2 + 1 - out, y + 3, kMainWords[i], word);
         }
         if (i == 0) { // (a small i beside World Tour; on it, what there is to see: the user, 2026-12-28)
-            static const std::string kNews[2] = {"(WIP) Not much to see here.", "But check out the new 3D map!"};
+            static const std::string kNews[2] = {"(WIP) 11 fighters to fight so far.", "And check out the new 3D map!"};
             constexpr int kNewsWide = 186;
             const int x = Round(Rest(0)) + 8 - out;
             p.Box(x, y + 2, x + 9, y + 14, Mix(kInk, kHot, left)); // (a plain block, the i two dots wide)
@@ -1485,8 +1462,42 @@ struct Rowed { // (how a list of rows stands and what moves on it: ticks since)
     int way = 0, top = 56, step = 20, middle = 220, wide = 296, room = 96;
     bool now = true, view = false, dark = false; // (dark: on the fight, not on paper: light words)
 };
+// The pause menus' symbols, beside a row's name (assets/solo/ui/icons.py); without one: nothing
+struct Icon {
+    const char *name;
+    const char *rows[12];
+};
+constexpr Icon kIcons[] = {
+#include "solo_icons.inc"
+};
+const Icon *IconOf(const std::string &name) {
+    const auto it = std::find_if(std::begin(kIcons), std::end(kIcons), [&](const Icon &i) { return name == i.name; });
+    return it == std::end(kIcons) ? nullptr : it;
+}
+void PutIcon(const Paper &p, int x, int y, const Icon &icon) {
+    const auto colour = [](char c) {
+        switch (c) {
+        case 'W': return Rgb{238, 234, 224};
+        case '-': return Rgb{172, 169, 160};
+        case 'R': return Rgb{236, 58, 46};
+        case 'O': return kHot;
+        case 'Y': return Rgb{255, 204, 48};
+        case 'G': return Rgb{64, 200, 92};
+        case 'B': return Rgb{70, 150, 255};
+        default: return kInk;
+        }
+    };
+    for (int row = 0; row < 12; row++) {
+        for (int column = 0; icon.rows[row][column]; column++) {
+            if (icon.rows[row][column] != '.') {
+                p.Dot(x + column, y + row, Pack(colour(icon.rows[row][column])));
+            }
+        }
+    }
+}
 void Rowing(const Paper &p, const std::vector<Line> &rows, int at, const Rowed &o) { // (the rows: the chosen one a button's black bar with its word in orange, a triangle on each side of its value)
     const bool blink = o.now && o.fired < 30 && static_cast<int>(o.fired) / 4 % 2 == 0;
+    const bool icons = o.dark && std::any_of(rows.begin(), rows.end(), [](const Line &r) { return IconOf(r.label) != nullptr; });
     for (size_t i = 0; i < rows.size(); i++) {
         const Line &row = rows[i];
         const double k = Quick((o.t - static_cast<double>(i) * 3) / 16);
@@ -1501,7 +1512,10 @@ void Rowing(const Paper &p, const std::vector<Line> &rows, int at, const Rowed &
         if (on) {
             p.Plate(dx, y, dx + Round(o.wide - 60 + 60 * left), y + 15, blink ? kHot : kInk);
         }
-        Words(p, 16 + dx + static_cast<int>(4 * left), y + 2, row.label, c, 173);
+        if (const Icon *icon = icons ? IconOf(row.label) : nullptr) {
+            PutIcon(p, 14 + dx + static_cast<int>(4 * left), y + 2, *icon);
+        }
+        Words(p, (icons ? 36 : 16) + dx + static_cast<int>(4 * left), y + 2, row.label, c, 173);
         int w = 0;
         if (row.level >= 0) {
             for (int b = 0; b < 10; b++) {
@@ -1525,7 +1539,9 @@ void Rowing(const Paper &p, const std::vector<Line> &rows, int at, const Rowed &
         } else if (!row.value.empty()) {
             w = WordsWidth(row.value, o.room);
             cx = std::min(cx, dx + o.wide - 22 - w / 2); // (a long one further left: it and its triangle stay on the bar)
-            Words(p, cx - w / 2, y + 2, row.value, c, o.room);
+            // (in a fight what is on is green and what is off is grey, so that a page is read at a glance)
+            const bool off = row.value == "OFF" || row.value == "NEVER", yes = row.value == "ON" || row.value == "ALWAYS";
+            Words(p, cx - w / 2, y + 2, row.value, on || !o.dark ? c : off ? Rgb{150, 147, 140} : yes ? Rgb{64, 200, 92} : c, o.room);
         }
         if (row.sets && on) {
             p.Triangle(cx - w / 2 - 13 + std::min(nudge, 0), y + 8, -1);
@@ -1551,6 +1567,61 @@ void Show::List(const std::vector<Line> &rows, int at, double t, bool now) {
         return;
     }
     Rowing(Paper{m_px.data()}, rows, at, o);
+}
+// ---- World Tour's cities: the stage at the fight's own size, those who are fought there standing in it, a white line round the chosen one (the user's
+// design, 2026-12-31). Left and right go from one to the next, and on to the country's next place
+void Show::City() {
+    const double opened = Since(m_mapsAt), shut = Since(m_mapsShut), left = Since(m_leaves);
+    const double k = m_mapsOpen ? Ease((opened - 8) / 16) : 1 - Ease((shut - 4) / 14);
+    if (!m_touring || k <= 0) {
+        return;
+    }
+    static std::vector<uint32_t> page;
+    page.assign(m_px.size(), Pack(kInk));
+    const Paper p{page.data()};
+    const auto maps = MapsOf(m_country);
+    const int many = static_cast<int>(maps.size()), fight = maps[static_cast<size_t>(std::min(m_map, many - 1))], was = maps[static_cast<size_t>(std::min(m_mapWas, many - 1))];
+    const double since = Since(m_mapSlid), fired = Since(m_fired);
+    const Rgb line = fired < 22 && static_cast<int>(fired) / 4 % 2 == 0 ? kHot : Rgb{255, 255, 255};
+    if (since < 16 && !Together(fight, was)) { // (the next place pushes this one out)
+        const int by = Round((1 - Ease(since / 16)) * kWide) * m_mapWay;
+        DrawPlace(p, was, was, 1, by - kWide * m_mapWay, m_now, line);
+        DrawPlace(p, fight, fight, 1, by, m_now, line);
+    } else {
+        DrawPlace(p, fight, Together(fight, was) ? was : fight, Clamp(since / 9), 0, m_now, line);
+    }
+    const double bars = left >= 0 && left < 200 ? 1 - Clamp(left / 8) : m_mapsOpen ? Quick((opened - 22) / 12) : 1 - Clamp(shut / 5);
+    if (many > 1 && !std::all_of(maps.begin(), maps.end(), [&](int one) { return Together(one, fight); }) && bars >= 1) { // (there is another place)
+        const double push = since < 7 ? 3 : 0, pulse = std::fmod(m_beat, kBeat) < 10 ? 1 : 0;
+        for (const int way : {-1, 1}) {
+            const double x = (way < 0 ? 12 : kWide - 13) + way * (pulse + (m_mapWay == way ? push : 0));
+            p.Box(way < 0 ? 0 : x - 7, 101, way < 0 ? x + 7 : kWide, 123, kInk); // (on black: seen on every stage)
+            p.Triangle(x + way * 2, 112, way);
+        }
+    }
+    const Venue &venue = VenueOf(cps3recomp::kTour[fight].stage);
+    const std::string country = kCountries[m_country].name, who = BigName(cps3recomp::kTour[fight].key);
+    const int up = Round((1 - bars) * 40), down = Round((1 - bars) * 40);
+    p.Box(0, 0 - up, kWide, 37 - up, kInk);
+    const bool twice = std::string(venue.name).find(country) != std::string::npos;
+    if (!twice) {
+        Tiny(p, 12, 7 - up, country, kHot);
+    }
+    Words(p, 12, (twice ? 12 : 18) - up, venue.name, kPaper);
+    p.Box(0, 187 + down, kWide, 187 + down, kHot);
+    p.Box(0, 188 + down, kWide, kHigh, kInk);
+    Words(p, 12, 193 + down, who, kHot);
+    Tiny(p, 12, 211 + down, "WIN. LOSE NO ROUND. KEEP HALF YOUR HEALTH.", kPaper);
+    // (it opens out of the country's dot, and shuts into it)
+    const Ball b = BallNow();
+    const Seen dot = Turned{b.x, b.y, b.r, LonNow() * kPi / 180}(kCountries[m_country].lon, kCountries[m_country].lat);
+    const int x0 = Round(dot.x * (1 - k)), x1 = Round(dot.x + (kWide - dot.x) * k), y0 = Round(dot.y * (1 - k)), y1 = Round(dot.y + (kHigh - dot.y) * k);
+    for (int y = std::max(0, y0); y < std::min(kHigh, y1); y++) {
+        for (int x = std::max(0, x0); x < std::min(kWide, x1); x++) {
+            const bool edge = k < 1 && (x < x0 + 2 || x >= x1 - 2 || y < y0 + 2 || y >= y1 - 2);
+            m_px[static_cast<size_t>(y) * kWide + x] = edge ? Pack(kHot) : page[static_cast<size_t>(y) * kWide + x];
+        }
+    }
 }
 void Show::Picture() {
     if (const Ball home = Home(); home.x != m_home.x) { // (the page has another shape now: chosen in Options, the globe out of sight)
@@ -1594,6 +1665,10 @@ void Show::Picture() {
         for (size_t i = 0; i < lines.size(); i++) {
             Tiny(p, 16, (lines.size() > 1 ? 207 : 209) + static_cast<int>(i) * 8, lines[i], kGrey);
         }
+    }
+    City();
+    if (const double t = Since(m_leaves); t > 12 && t < 200) {
+        Dim(m_px, (t - 12) / 16);
     }
     // (the name's band strikes: a shock goes down through all that is under it, a line of dots after another, and dies away; the user's idea, 2026-12-28)
     if (const double t = Since(m_born) - 4 * kStep; t >= 0 && t < 40) {
@@ -2111,8 +2186,8 @@ struct Standing {
     std::vector<std::vector<uint32_t>> sets;
     std::vector<Cell> cells;
 };
+constexpr const char *kKeys[] = {"gill", "alex", "ryu", "yun", "dudley", "necro", "hugo", "ibuki", "elena", "oro", "yang", "ken", "sean", "urien", "gouki", "shin", "chunli", "makoto", "q", "twelve", "remy"}; // (the game's numbers)
 const Standing *StandingOf(const std::string &key) {
-    static constexpr const char *kKeys[] = {"gill", "alex", "ryu", "yun", "dudley", "necro", "hugo", "ibuki", "elena", "oro", "yang", "ken", "sean", "urien", "gouki", "shin", "chunli", "makoto", "q", "twelve", "remy"}; // (the game's numbers)
     static const std::map<std::string, Standing> all = [] {
         std::map<std::string, Standing> out;
         std::ifstream in(std::filesystem::path(reinterpret_cast<const char8_t *>(cps3recomp::g_solo.portraits.c_str())).parent_path() / "solo_colors.bin", std::ios::binary);
@@ -2163,6 +2238,171 @@ const Standing *StandingOf(const std::string &key) {
     return it == all.end() ? nullptr : &it->second;
 }
 // The bubble of the fighter taken, open: they stand in it, head and shoulders, and each step left or right rolls the next colour in. `open`: how far, 0 to 1
+// World Tour's cities (solo_parts.cpp, solo_city.bin): the stages, 512 x 224, and what some fighters do while they wait
+struct Cities {
+    struct Waiting {
+        Standing how;
+        int left = 0, lift = 0; // (from their middle; over the floor)
+    };
+    std::vector<uint8_t> all;
+    std::map<uint32_t, const uint8_t *> stages;
+    std::map<std::string, Waiting> people;
+    Cities() {
+        std::ifstream in(std::filesystem::path(reinterpret_cast<const char8_t *>(cps3recomp::g_solo.portraits.c_str())).parent_path() / "solo_city.bin", std::ios::binary);
+        all.assign(std::istreambuf_iterator<char>(in), {});
+        if (all.size() < 8 || memcmp(all.data(), "SOLOCIT1", 8)) {
+            all.clear();
+        }
+        for (size_t at = 8; at + 12 <= all.size();) {
+            uint32_t head[3];
+            memcpy(head, &all[at], sizeof head), at += sizeof head;
+            if (head[2] > all.size() - at) {
+                break;
+            }
+            if (head[0] == 1 && head[2] == 512 * 224 * 3) {
+                stages[head[1]] = &all[at];
+            } else if (head[0] == 2 && head[1] < std::size(kKeys)) {
+                Take(&all[at], head[2], people[kKeys[head[1]]]);
+            }
+            at += head[2];
+        }
+    }
+    static void Take(const uint8_t *from, size_t size, Waiting &to) {
+        size_t at = 0;
+        const auto read = [&](void *into, size_t n) {
+            const bool there = n <= size - at;
+            if (there) {
+                memcpy(into, from + at, n), at += n;
+            }
+            return there;
+        };
+        int16_t where[2];
+        uint16_t head[6];
+        if (!read(where, sizeof where) || !read(head, sizeof head) || !head[1] || !head[2] || head[1] > 512 || head[2] > 288 || head[4] > 255) {
+            return;
+        }
+        Standing one;
+        one.w = head[1], one.h = head[2], one.sets.assign(1, std::vector<uint32_t>(256, 0));
+        bool whole = read(one.sets[0].data() + 1, head[4] * size_t{4});
+        for (int i = 0; whole && i < head[3]; i++) {
+            uint16_t frames = 0;
+            Standing::Cell cell;
+            cell.dots.resize(static_cast<size_t>(one.w) * one.h);
+            whole = read(&frames, 2) && read(cell.dots.data(), cell.dots.size());
+            cell.frames = std::max<int>(frames, 1), one.turn += cell.frames;
+            one.cells.push_back(std::move(cell));
+        }
+        if (whole && !one.cells.empty()) {
+            to.left = where[0], to.lift = where[1], to.how = std::move(one);
+        }
+    }
+};
+// One place with everybody who is fought there (was: whose version of it was shown before, k: how far this one has come)
+void DrawPlace(const Paper &p, int fight, int was, double k, int across, uint64_t now, Rgb line) {
+    static const Cities cities;
+    constexpr int kFloor = 181, kUp = 23; // (the floor's line; the picture so much higher than in the fight, over the strip at the foot: 204 there, measured)
+    const auto stage = [&](int one) -> const uint8_t * {
+        const uint32_t s = static_cast<uint32_t>(cps3recomp::kTour[one].stage);
+        for (const uint32_t n : {Views::kRemadeFrom + s, s}) {
+            if (const auto it = cities.stages.find(n - 1); it != cities.stages.end()) {
+                return it->second;
+            }
+        }
+        return nullptr;
+    };
+    const uint8_t *to = stage(fight), *from = stage(was);
+    const int part = Round(k * 256), aside = (512 - kWide) / 2;
+    for (int y = 0; y < kHigh; y++) {
+        for (int x = std::max(0, across); x < std::min(kWide, kWide + across); x++) {
+            const size_t at = (static_cast<size_t>(std::min(y + kUp, kHigh - 1)) * 512 + static_cast<size_t>(x - across + aside)) * 3;
+            uint32_t c = to ? Pack({to[at], to[at + 1], to[at + 2]}) : Pack(kSoft);
+            if (to && from && from != to && part < 256) {
+                const auto one = [&](size_t n) { return (from[at + n] * (256 - part) + to[at + n] * part) >> 8; };
+                c = Pack({one(0), one(1), one(2)});
+            }
+            p.Dot(x, y, c);
+        }
+    }
+    std::vector<int> here;
+    for (int i = 0; i < cps3recomp::kTourFights; i++) {
+        if (Together(i, fight)) {
+            here.push_back(i);
+        }
+    }
+    const auto draw = [&](size_t n, bool chosen) {
+        const char *key = cps3recomp::kTour[here[n]].key;
+        const auto it = cities.people.find(key);
+        const bool waits = it != cities.people.end() && !it->second.how.cells.empty();
+        const Standing *s = waits ? &it->second.how : StandingOf(key);
+        if (!s || s->cells.empty()) {
+            return;
+        }
+        const bool turned = here.size() > 1 && n == here.size() - 1; // (the last of them looks back at the others)
+        const int middle = across + Round(kWide * (here.size() == 1 ? .5 : n == 0 ? .29 : .71));
+        int t = static_cast<int>(now % static_cast<uint64_t>(s->turn));
+        size_t cell = 0;
+        while (t >= s->cells[cell].frames) {
+            t -= s->cells[cell++].frames;
+        }
+        const uint8_t *dots = s->cells[cell].dots.data();
+        const uint32_t *ink = s->sets[0].data();
+        // (their middle, their head: in the first picture, so that nothing trembles. The head begins at the first row with 12 dots: hair and arms may be over it)
+        const uint8_t *first = s->cells[0].dots.data();
+        int crown = -1, sum = 0, count = 0, x0 = s->w, x1 = 0;
+        for (int v = 0; v < s->h; v++) {
+            const int filled = static_cast<int>(std::count_if(first + v * s->w, first + (v + 1) * s->w, [](uint8_t d) { return d != 0; }));
+            crown = crown < 0 && filled >= 12 ? v : crown;
+            for (int u = 0; u < s->w; u++) {
+                if (first[v * s->w + u]) {
+                    x0 = std::min(x0, u), x1 = std::max(x1, u);
+                    if (crown >= 0 && v < crown + 16) {
+                        sum += u, count++;
+                    }
+                }
+            }
+        }
+        const int centre = waits ? -it->second.left : (x0 + x1) / 2, top = kFloor - (waits ? it->second.lift : 0) - s->h + 1;
+        const auto column = [&](int u) { return middle + (turned ? centre - u : u - centre); };
+        for (int y = kFloor - 5; y <= kFloor + 5; y++) { // (the shadow under them)
+            for (int x = middle - 32; x <= middle + 32; x++) {
+                if (x >= 0 && x < kWide && (x - middle) * (x - middle) / 1024.0 + (y - kFloor) * (y - kFloor) / 30.0 < 1) {
+                    const uint32_t c = p.px[static_cast<size_t>(y) * kWide + x];
+                    p.Dot(x, y, 0xFF000000u | (c >> 1 & 0x7F7F7F));
+                }
+            }
+        }
+        for (const bool under : {true, false}) {
+            for (int v = 0; v < s->h; v++) {
+                for (int u = 0; u < s->w && (chosen || !under); u++) {
+                    if (const uint8_t d = dots[v * s->w + u]) {
+                        const int x = column(u), y = top + v;
+                        if (under) {
+                            for (const auto &[i, j] : {std::pair{-1, 0}, {1, 0}, {0, -1}, {0, 1}}) {
+                                p.Dot(x + i, y + j, Pack(line));
+                            }
+                        } else {
+                            p.Dot(x, y, ink[d]);
+                        }
+                    }
+                }
+            }
+        }
+        if (const int best = cps3recomp::g_solo.tourBest ? cps3recomp::g_solo.tourBest(here[n]) : 0; best && count) { // (how far one has come with them)
+            const std::string text = std::to_string(best) + "/3";
+            const bool tall = top + crown < 56; // (no room over them: beside their head, behind them)
+            const int w = TinyWidth(text) + 7, x = column(sum / count) - w / 2 + (!tall ? 0 : turned ? 30 : -30), y = tall ? 44 : top + crown - 16;
+            p.Box(x, y, x + w - 1, y + 12, kInk);
+            Tiny(p, x + 4, y + 3, text, best == 3 ? kHot : kPaper);
+        }
+    };
+    for (const bool chosen : {false, true}) { // (the chosen one over the others)
+        for (size_t n = 0; n < here.size(); n++) {
+            if ((here[n] == fight) == chosen) {
+                draw(n, chosen);
+            }
+        }
+    }
+}
 void Opened(const Paper &p, const cps3recomp::SoloSelect::Side &side, double x, double y, double open, int frame, bool blink, double beat, int whose) {
     const Standing *s = StandingOf(side.key);
     const int rx = Round(22 + 12 * open), ry = Round(15 + 10 * open), cx = Round(std::min(x, kWide - 12.0 - rx)), cy = Round(std::clamp(y, 3.0 + ry, 178.0 - ry)); // (whole on the page, clear of the banner)
@@ -2729,6 +2969,71 @@ bool WinnerScreen(const cps3recomp::SoloWinner &view, uint32_t *pixels, int widt
     Sized(px, pixels, width, height);
     return true;
 }
+// ---- World Tour's talk ----
+// A head cut from the big portrait, made small once (the life bars' little faces blown up looked broken: the user, 2026-12-31). Where each head is, by eye
+const std::vector<uint32_t> &Bust(const std::string &key, bool right) {
+    struct Head {
+        const char *key;
+        int x, y;
+    };
+    static constexpr Head kHeads[] = {{"gill", 240, 55}, {"alex", 140, 48}, {"ryu", 125, 48}, {"yun", 118, 45}, {"dudley", 125, 48}, {"necro", 150, 72}, {"hugo", 118, 58}, {"ibuki", 138, 72}, {"elena", 140, 48},
+                                      {"oro", 118, 60}, {"yang", 115, 48}, {"ken", 140, 55}, {"sean", 158, 52}, {"urien", 140, 50}, {"gouki", 120, 58}, {"chunli", 122, 58}, {"makoto", 128, 66}, {"q", 135, 52},
+                                      {"twelve", 135, 88}, {"remy", 128, 52}};
+    static std::map<std::string, std::vector<uint32_t>> made;
+    const auto [it, fresh] = made.try_emplace(key + (right ? ">" : "<"));
+    std::vector<uint32_t> &out = it->second;
+    if (!fresh) {
+        return out;
+    }
+    out.assign(static_cast<size_t>(kBustWide) * kBustHigh, 0);
+    const Portrayed *f = PortraitOf(key);
+    const Head *head = std::find_if(std::begin(kHeads), std::end(kHeads), [&](const Head &h) { return key == h.key; });
+    if (!f || head == std::end(kHeads)) {
+        return out;
+    }
+    constexpr int kTall = 104, kAcross = (kTall * kBustWide + kBustHigh / 2) / kBustHigh; // (of the portrait's dots)
+    const int x0 = std::clamp(head->x - kAcross / 2, 0, std::max(0, f->w - kAcross)), y0 = std::clamp(head->y - kTall / 2, 0, std::max(0, f->h - kTall));
+    const auto weight = [](double x) { // (Lanczos, three lobes)
+        x = std::fabs(x) * kPi;
+        return x < 1e-9 ? 1.0 : x >= 3 * kPi ? 0.0 : 3 * std::sin(x) * std::sin(x / 3) / (x * x);
+    };
+    constexpr double kBy = static_cast<double>(kTall) / kBustHigh;
+    for (int v = 0; v < kBustHigh; v++) {
+        for (int u = 0; u < kBustWide; u++) {
+            const double cx = (u + .5) * kAcross / kBustWide, cy = (v + .5) * kBy;
+            double sum[3] = {}, all = 0, there = 0, box = 0;
+            for (int y = std::max(0, static_cast<int>(cy - 3 * kBy)); y < std::min<double>(kTall, cy + 3 * kBy); y++) {
+                for (int x = std::max(0, static_cast<int>(cx - 3 * kBy)); x < std::min<double>(kAcross, cx + 3 * kBy); x++) {
+                    const bool in = x0 + x < f->w && y0 + y < f->h;
+                    const uint8_t d = in ? f->dots[static_cast<size_t>(y0 + y) * f->w + x0 + x] : 0;
+                    const uint32_t c = d ? f->own[d] : Pack(kInk);
+                    const double w = weight((x + .5 - cx) / kBy) * weight((y + .5 - cy) / kBy);
+                    for (int i = 0; i < 3; i++) {
+                        sum[i] += w * (c >> (8 * i) & 255);
+                    }
+                    all += w;
+                    if (std::fabs(x + .5 - cx) < kBy / 2 && std::fabs(y + .5 - cy) < kBy / 2) {
+                        there += d != 0, box++;
+                    }
+                }
+            }
+            if (box > 0 && there / box > .5) {
+                const auto one = [&](int i) { return static_cast<int>(std::clamp(sum[i] / all, 0.0, 255.0)); };
+                out[static_cast<size_t>(v * kBustWide + (right ? kBustWide - 1 - u : u))] = Pack({one(0), one(1), one(2)});
+            }
+        }
+    }
+    return out;
+}
+int LowWidth(const std::string &text) {
+    int w = -1;
+    for (const char c : text) {
+        const Sprite *s = Glyph(kLow, c);
+        w += (s ? s->w : 5) + 1;
+    }
+    return std::max(w, 0);
+}
+constexpr int kTalkTop = 180, kTalkFoot = 219;
 [[maybe_unused]] const bool g_selectReady = [] {
     cps3recomp::g_solo.selectScreen = SelectScreen;
     cps3recomp::g_solo.rivalsScreen = RivalsScreen;
@@ -2736,5 +3041,192 @@ bool WinnerScreen(const cps3recomp::SoloWinner &view, uint32_t *pixels, int widt
     return true;
 }();
 } // namespace
+
+void DrawTalk(const cps3recomp::SoloTalk &o, uint32_t *pixels, int width, int height, std::vector<SDL_Rect> *panels) {
+    if (o.key.empty() || height != kHigh) {
+        return;
+    }
+    const int page = kWide;
+    kWide = width; // (on the fight's own dots)
+    const Paper p{pixels};
+    constexpr int kLeft = 6;
+    const int right = width - 6, h = Round((kTalkFoot - kTalkTop) * o.down), w = Round((right - kLeft - 1) * o.line);
+    if (panels) {
+        panels->push_back({kLeft, kTalkTop - 1, right - kLeft, kTalkFoot - kTalkTop + 1});
+    }
+    for (int y = kTalkTop; y < kTalkTop + h; y++) { // (dark, the stage just seen through it)
+        for (int x = kLeft; x < right; x++) {
+            uint32_t &to = pixels[static_cast<size_t>(y) * width + x];
+            const auto mix = [&](int shift, int ink) { return static_cast<uint32_t>(Round((to >> shift & 255) * .22 + ink * .78)) << shift; };
+            to = 0xFF000000u | mix(0, kInk.r) | mix(8, kInk.g) | mix(16, kInk.b);
+        }
+    }
+    if (w > 0) {
+        o.right ? p.Box(right - 1 - w, kTalkTop - 1, right - 1, kTalkTop - 1, kHot) : p.Box(kLeft, kTalkTop - 1, kLeft + w, kTalkTop - 1, kHot);
+    }
+    if (o.in > 0) {
+        const int off = Round((1 - o.in) * 56), at = o.right ? right - 1 - kBustWide + off : kLeft + 1 - off;
+        const auto &face = Bust(o.key, o.right);
+        for (int v = std::max(0, kBustHigh - h); v < kBustHigh; v++) {
+            for (int u = 0; u < kBustWide; u++) {
+                if (const uint32_t c = face[static_cast<size_t>(v * kBustWide + u)]; c >> 24 && at + u >= kLeft && at + u < right) {
+                    p.Dot(at + u, kTalkFoot - kBustHigh + v, c);
+                }
+            }
+        }
+        std::string name = BigName(o.key);
+        std::replace(name.begin(), name.end(), '-', ' ');
+        const int foot = kTalkTop + h;
+        if (foot >= 195) {
+            int x = o.right ? width - 63 - LowWidth(name) + off : 62 - off;
+            for (const char c : name) {
+                const Sprite *s = Glyph(kLow, c);
+                if (s) {
+                    p.Put(*s, x, 186, kHot, kHot, 0, 9999, kLeft, right);
+                }
+                x += (s ? s->w : 5) + 1;
+            }
+        }
+        if (foot >= 212) {
+            Tiny(p, o.right ? width - 63 - TinyWidth(o.text) + 1 + off : 62 - off, 204, o.text.substr(0, static_cast<size_t>(std::clamp<int>(o.letters, 0, static_cast<int>(o.text.size())))), kPaper);
+        }
+    }
+    kWide = page;
+}
+
+std::vector<int16_t> Made(const cps3recomp::SoloBeep &o) {
+    const Noise from = SoundOf({static_cast<Sound>(o.sound), o.beep ? 0 : -1});
+    std::vector<int16_t> out;
+    if (!from.frames || o.pitch <= 0) {
+        return out;
+    }
+    size_t start = 0;
+    double most = 1;
+    if (o.beep) { // (from its strike on: it takes 27 ms to swell, so it came late [measured])
+        const auto loud = [&](size_t i) { return std::fabs((from.samples[i * 2] + from.samples[i * 2 + 1]) / 2.0); };
+        for (size_t i = 0; i < from.frames; i++) {
+            most = std::max(most, loud(i));
+        }
+        while (start < from.frames && loud(start) <= .6 * most) {
+            start++;
+        }
+    }
+    const size_t frames = std::min(static_cast<size_t>(static_cast<double>(from.frames - start - 1) / o.pitch), o.beep ? size_t{2160} : size_t{480000}); // (a beep: 45 ms)
+    const double gain = o.beep ? o.loud * 32767 / most : o.loud;
+    for (size_t i = 0; i < frames; i++) {
+        const double at = static_cast<double>(start) + static_cast<double>(i) * o.pitch, part = at - std::floor(at);
+        const size_t n = std::min(static_cast<size_t>(at), from.frames - 2);
+        const double edge = std::min({1.0, o.beep ? static_cast<double>(i) / 96 : 1.0, static_cast<double>(frames - i) / 384});
+        for (size_t side = 0; side < 2; side++) {
+            const double v = from.samples[n * 2 + side] * (1 - part) + from.samples[(n + 1) * 2 + side] * part;
+            out.push_back(static_cast<int16_t>(std::clamp(v * gain * edge, -32767.0, 32767.0)));
+        }
+    }
+    return out;
+}
+
+// ---- World Tour, a fight over: its goals, and the stamp slammed down on the paper ----
+int Toured::Hits() const {
+    return won ? kFirst + kEach * cps3recomp::TourCount(goals) + 10 + kFall : 0;
+}
+int Toured::Ready() const {
+    return won ? Hits() + 26 : 26;
+}
+void DrawToured(const Toured &o, uint32_t *pixels, int width, int height) {
+    TakeShape();
+    static std::vector<uint32_t> px;
+    px.assign(static_cast<size_t>(kWide) * kHigh, Pack(kPaper));
+    const Paper p{px.data()};
+    if (const Portrayed *f = PortraitOf(o.won ? "ken" : o.key)) { // (who won, from the right)
+        int first = f->w;
+        for (int v = 0; v < f->h; v++) {
+            for (int c = 0; c < first; c++) {
+                if (f->dots[static_cast<size_t>(v) * f->w + f->w - 1 - c]) {
+                    first = c;
+                }
+            }
+        }
+        const int down = o.won ? kHigh - f->h : 0, x = kWide - On(200, 172) - first + Round((1 - Quick((o.t - 2) / 16)) * 220);
+        for (int v = 0; v < f->h; v++) {
+            for (int c = first; c < f->w; c++) {
+                if (const uint8_t d = f->dots[static_cast<size_t>(v) * f->w + f->w - 1 - c]; d && x + c < kWide) {
+                    p.Dot(x + c, down + v, f->own[d]);
+                }
+            }
+        }
+    }
+    if (!o.won) { // (their art may be cut off at its top, so it begins at the page's: its flat foot is behind black, as at character select)
+        p.Box(0, kHigh - 19, kWide, kHigh, kInk);
+    }
+    const int off = Round((1 - Quick(o.t / 14)) * 240);
+    if (const Sprite *s = Find(kBig, o.won ? "YOU BEAT" : "YOU LOST TO")) {
+        p.Put(*s, 12 - off, 10, kHot);
+    }
+    if (const Sprite *s = Find(kBig, BigName(o.key))) {
+        p.Put(*s, 12 - off, 20, kInk);
+    }
+    const int count = cps3recomp::TourCount(o.goals), hit = o.Hits();
+    if (o.won) {
+        int nth = 0;
+        for (int i = 0; i < 3; i++) {
+            const bool got = o.goals >> i & 1;
+            const double since = got ? o.t - Toured::kFirst - Toured::kEach * nth : -1;
+            nth += got;
+            const bool lit = since >= 0;
+            const int y = 66 + i * 20, g = lit && since < 3 ? 2 : 0;
+            p.Box(16 - g - off, y - 1 - g, 24 + g - off, y + 5 + g, lit ? kHot : kPale);
+            Tiny(p, 34 - off, y, cps3recomp::kTourGoals[i], lit ? kInk : kGrey);
+        }
+        const Sprite *s = count ? Find(kBig, count == 1 ? "NICE!" : count == 2 ? "GREAT!" : "PERFECT!") : nullptr;
+        const double k = o.t - (hit - Toured::kFall);
+        if (s && k >= 0) { // (from four times its size, in whole steps: no dot is ever blurred)
+            static constexpr int kSizes[] = {4, 3, 3, 2, 2};
+            const int z = k < Toured::kFall ? kSizes[static_cast<size_t>(k)] : 1, cx = On(262, 214), cy = 98;
+            for (int v = 0; v < s->h; v++) {
+                for (int u = 0; u < s->w; u++) {
+                    if (s->dots[v * s->w + u] != '.') {
+                        const int x = cx - s->w * z / 2 + u * z, y = cy - s->h * z / 2 + v * z;
+                        p.Box(x, y, x + z - 1, y + z - 1, kHot);
+                    }
+                }
+            }
+            if (const double j = o.t - hit; j >= 0 && j < 7) { // (ink thrown off its edges)
+                for (int i = 0; i < 16; i++) {
+                    const double a = i * 2.39996 + count, q = 1 + j * .09 + (i * 7 % 16) / 16.0 * .15;
+                    const double x = cx + std::cos(a) * (s->w / 2.0 + 3) * q, y = cy + std::sin(a) * (s->h / 2.0 + 2) * q;
+                    p.Box(x, y, x + (j < 4), y + (j < 4), kHot);
+                }
+            }
+        }
+    } else {
+        size_t from = 0;
+        for (int i = 0; from < o.words.size() && i < 2; i++) {
+            const size_t end = std::min(o.words.find('\n', from), o.words.size());
+            Tiny(p, 16 - off, 62 + i * 12, o.words.substr(from, end - from), i ? kGrey : kInk);
+            from = end + 1;
+        }
+    }
+    Rowed r;
+    r.t = o.t - o.Ready() + 14, r.moved = o.moved, r.fired = o.fired, r.top = o.won ? 140 : 110, r.step = 21, r.wide = 178;
+    Rowing(p, o.rows, o.at, r);
+    if (o.t >= o.Ready() && o.at < static_cast<int>(o.rows.size())) {
+        Tiny(p, 12, 211, o.rows[static_cast<size_t>(o.at)].help, o.won ? kGrey : kPaper);
+    }
+    if (o.won && o.t >= hit && o.t < hit + 6) { // (the paper jumps under it)
+        static constexpr int kJumps[6][2] = {{0, 4}, {0, -3}, {1, 2}, {-1, -1}, {0, 1}, {0, 0}};
+        const auto &by = kJumps[static_cast<size_t>(o.t - hit)];
+        const std::vector<uint32_t> was = px;
+        for (int y = 0; y < kHigh; y++) {
+            for (int x = 0; x < kWide; x++) {
+                const int fx = x - by[0], fy = y - by[1];
+                px[static_cast<size_t>(y) * kWide + x] = fx >= 0 && fx < kWide && fy >= 0 && fy < kHigh ? was[static_cast<size_t>(fy) * kWide + fx] : Pack(kPaper);
+            }
+        }
+    }
+    if (o.on && o.fired < 99) {
+        Dim(px, (o.fired - 24) / 14);
+    }
+    Sized(px, pixels, width, height);
+}
 
 } // namespace port::ui

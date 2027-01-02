@@ -38,11 +38,12 @@ private:
 
 class SoloMenu {
 public:
-    enum class Page { Main, Tour, Maps, Training, Sparring, Practice, Trials, Options, Pause, Partner, Recording, Answers, Levels, Screen, Moves, Again, Continue, Confirm, Buttons, Picture, Colour, Sound, Practising, Machine, Fun };
-    enum class Do { None, Close, GoOn, Arcade, Training, Sparring, Trial, TrialShow, ClearSlot, Restart, StartOver, Record, Select, Title, Quit, FullScreen };
+    enum class Page { Main, Tour, Maps, Training, Sparring, Practice, Trials, Options, Pause, Partner, Recording, Answers, Levels, Screen, Moves, Again, Toured, Continue, Confirm, Buttons, Picture, Colour, Sound, Practising, Machine, Fun };
+    enum class Do { None, Close, GoOn, Arcade, Training, Sparring, Trial, Tour, Globe, TrialShow, ClearSlot, Restart, StartOver, Record, Select, Title, Quit, FullScreen };
     enum class Blip { None, Move, Choose, Back };
 
     void Open(Page page);
+    void OpenGlobe(); // (the main menu, and at once World Tour)
     void Close() {
         m_stack.clear();
         m_pending = Do::None;
@@ -51,7 +52,7 @@ public:
         return !m_stack.empty();
     }
     bool OnTitle() const { // (the main menu, or a page reached from it: no fight behind)
-        return IsOpen() && m_stack.front().page != Page::Pause && m_stack.front().page != Page::Again && m_stack.front().page != Page::Continue;
+        return IsOpen() && m_stack.front().page != Page::Pause && m_stack.front().page != Page::Again && m_stack.front().page != Page::Toured && m_stack.front().page != Page::Continue;
     }
     Do TakeAhead() { // (a run asked for, the menu still on its way out: begun behind it)
         const Do what = m_ahead;
@@ -130,6 +131,14 @@ private:
     unsigned m_next = 0; // (pressed while a step was still moving: done when it is there. One, not more)
     bool m_wasFull = false;
     int m_asking = -1;
+
+    // World Tour, a fight over (ui::DrawToured)
+    ui::Toured Tour() const;
+    int NextFight() const;
+    void StepTour();
+    void PressTour(unsigned buttons);
+    uint64_t m_tourAt = 0, m_tourMoved = 0, m_tourFired = 0;
+    int m_tourHeard = 0;
 
     std::vector<Place> m_stack; // (the page open is the last)
     Do m_pending = Do::None, m_asked = Do::None;
